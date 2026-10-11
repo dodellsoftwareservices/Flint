@@ -78,7 +78,7 @@ LAYERS = [
     {"runtime_context", "prompts", "task_rules", "context_builder", "workflow", "learn",
      "metrics", "pacing", "budget", "budget_requests", "sandbox", "swallow", "classify_no_change",
      "corpus_index", "mit_corpus", "experiment", "hardware", "hooks", "extensions", "routing",
-     "receipts", "undo", "wallet", "providers"},
+     "receipts", "undo", "wallet", "providers", "interview"},
     # 1: services
     {"task_queue", "workspace", "verification", "provisioning", "agent_turn"},
     # 2: one attempt

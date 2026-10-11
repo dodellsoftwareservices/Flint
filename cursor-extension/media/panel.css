@@ -105,6 +105,8 @@ button.icon { display: inline-grid; place-items: center; min-width: 24px; min-he
 button.icon:hover:not(:disabled) { background: var(--ghost-hover); }
 .tool-button { padding: 3px 0; color: var(--vscode-descriptionForeground); background: transparent; font-size: 11px; }
 .tool-button:hover:not(:disabled) { color: var(--vscode-foreground); background: transparent; }
+.tool-button.primary { color: var(--vscode-textLink-foreground); font-weight: 600; }
+.tool-button.primary:hover:not(:disabled) { color: var(--vscode-textLink-activeForeground); }
 .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
 input, textarea, select { color: var(--field-fg); background: var(--field-bg); border: 1px solid var(--edge); border-radius: var(--r-md); }
 input, select { min-height: 29px; padding: 4px 7px; }

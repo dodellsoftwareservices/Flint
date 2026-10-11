@@ -46,7 +46,17 @@ const vscode = {
     },
     onDidChangeActiveTextEditor: () => disposable,
     showWarningMessage: () => Promise.resolve(vscode.__warningAnswer),
-    showInformationMessage: (msg) => { vscode.__info = msg; return Promise.resolve(undefined); },
+    // (message, [options,] ...buttons): remembers what was shown and lets a test pick a button.
+    showInformationMessage: (msg, ...rest) => {
+      vscode.__info = msg;
+      const options = rest.find((r) => r && typeof r === 'object');
+      const buttons = rest.filter((r) => typeof r === 'string');
+      (vscode.__shown = vscode.__shown || []).push({ msg, detail: options && options.detail, buttons });
+      return Promise.resolve(vscode.__pick ? vscode.__pick(msg, buttons) : undefined);
+    },
+    showQuickPick: (items, opts) => { (vscode.__picks = vscode.__picks || []).push({ items, opts });
+      return Promise.resolve(vscode.__quick ? vscode.__quick(items, opts) : undefined); },
+    withProgress: (_opts, task) => task(),
     showErrorMessage: (msg) => { vscode.__error = msg; return Promise.resolve(undefined); },
     showInputBox: (opts) => {
       const answer = vscode.__inputAnswer;
@@ -718,6 +728,108 @@ test('Install Flint clones into a new folder, runs setup in a terminal, and reme
     vscode.__inputAnswer = undefined;
     fs.rmSync(base, { recursive: true, force: true });
   }
+});
+
+
+/** A bridge that answers interview calls from a script and records every call it was given. */
+function scriptedBridge(replies) {
+  const calls = [];
+  const bridge = async (args) => {
+    const call = { args, files: {} };
+    for (const flag of ['--answers-file', '--tasks-file']) {
+      const i = args.indexOf(flag);
+      if (i >= 0) call.files[flag] = JSON.parse(fs.readFileSync(args[i + 1], 'utf8'));
+    }
+    calls.push(call);
+    return replies.shift();
+  };
+  return { bridge, calls };
+}
+const packet = (title, extra = {}) => ({ title, detail: 'x'.repeat(60), kind: 'feature',
+  acceptance: ['the checks pass'], allowed_paths: ['app.py'], needs_attention: false, ...extra });
+const draftReply = (tasks, extra = {}) => ({ ok: true, tasks, warnings: [], questions: [], blocked: '',
+  preview: 'I understood: it.\n\nStep 1: ' + tasks[0].title, queued: 0, max_queue: 20, queue_full: false,
+  duplicates: [], ...extra });
+const resetUi = () => { vscode.__shown = []; vscode.__picks = []; vscode.__pick = undefined; vscode.__quick = undefined;
+  vscode.__inputAnswer = undefined; vscode.__error = undefined; vscode.__warning = undefined; };
+
+test('Describe a change drafts, shows the plan in plain words, and queues only after a yes', async () => {
+  resetUi();
+  const tasks = [packet('Make greet say hello'), packet('Show it on the home page')];
+  const { bridge, calls } = scriptedBridge([draftReply(tasks), { ok: true, queued: 2, daemon_running: true, is_target: true }]);
+  vscode.__pick = (msg, buttons) => (buttons.includes('Queue') ? 'Queue' : undefined);
+  const repo = fs.mkdtempSync(path.join(require('os').tmpdir(), 'flint-describe-'));
+  try {
+    const res = await ext._test.describeTask('make the greeting friendlier', { repo, text: '', start: 1, end: 1, file: path.join(repo, 'a.py') }, { bridge });
+    assert.strictEqual(res.queued, 2);
+    assert.deepStrictEqual(calls[0].args.slice(0, 3), ['interview', '--repo', repo]);
+    assert.ok(calls[0].args[4].startsWith('make the greeting friendlier'));
+    const modal = vscode.__shown.find((s) => s.detail);
+    assert.strictEqual(modal.msg, 'Queue these 2 steps?');
+    assert.ok(/Step 1:/.test(modal.detail));
+    assert.deepStrictEqual(modal.buttons, ['Queue', 'Change my request']);
+    assert.strictEqual(calls[1].args[0], 'interview-queue');
+    assert.deepStrictEqual(calls[1].files['--tasks-file'].map((t) => t.title), ['Make greet say hello', 'Show it on the home page']);
+    assert.ok(/Queued 2 steps/.test(vscode.__shown[vscode.__shown.length - 1].msg));
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('Describe a change asks what it needs to, passes the answers back, and never queues on a refusal', async () => {
+  resetUi();
+  const { bridge, calls } = scriptedBridge([
+    { ok: true, blocked: 'questions', questions: [{ ask: 'Which screen?', options: ['home', 'settings'] }, { ask: 'How long should it last?', options: [] }] },
+    draftReply([packet('Do it')])]);
+  vscode.__quick = () => 'settings';
+  vscode.__inputAnswer = 'two seconds';
+  vscode.__pick = () => undefined;                       // they read the plan and close the dialog
+  const repo = fs.mkdtempSync(path.join(require('os').tmpdir(), 'flint-describe-'));
+  try {
+    const res = await ext._test.describeTask('add a thing', { repo }, { bridge });
+    assert.strictEqual(res, undefined);
+    assert.deepStrictEqual(calls[0].files['--answers-file'], []);
+    assert.deepStrictEqual(calls[1].files['--answers-file'],
+      [['Which screen?', 'settings'], ['How long should it last?', 'two seconds']]);
+    assert.strictEqual(calls.length, 2, 'declining the plan must not queue anything');
+    assert.deepStrictEqual(vscode.__picks[0].items, ['home', 'settings', 'Something else…']);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('Describe a change walking away from a question stops cleanly', async () => {
+  resetUi();
+  const { bridge, calls } = scriptedBridge([{ ok: true, blocked: 'questions', questions: [{ ask: 'Which?', options: [] }] }]);
+  vscode.__inputAnswer = undefined;
+  assert.strictEqual(await ext._test.describeTask('x', { repo: '/tmp' }, { bridge }), undefined);
+  assert.strictEqual(calls.length, 1);
+});
+
+test('Describe a change flags anything worth a second look, and relays a failed draft kindly', async () => {
+  resetUi();
+  let { bridge } = scriptedBridge([draftReply([packet('Risky', { needs_attention: true })], { warnings: ['couldn’t tell which files this changes'] })]);
+  vscode.__pick = () => undefined;
+  await ext._test.describeTask('x', { repo: '/tmp' }, { bridge });
+  assert.deepStrictEqual(vscode.__shown.find((s) => s.detail).buttons, ['Queue anyway', 'Change my request']);
+  resetUi();
+  ({ bridge } = scriptedBridge([{ ok: false, error: 'no model could draft that: model busy' }]));
+  await ext._test.describeTask('x', { repo: '/tmp' }, { bridge });
+  assert.ok(/couldn’t plan that: no model could draft that/.test(vscode.__error), vscode.__error);
+});
+
+test('Describe a change does not queue into a full queue or on top of a repeat', async () => {
+  resetUi();
+  let r = scriptedBridge([draftReply([packet('A')], { queue_full: true, queued: 20 })]);
+  assert.strictEqual(await ext._test.describeTask('x', { repo: '/tmp' }, { bridge: r.bridge }), undefined);
+  assert.strictEqual(r.calls.length, 1);
+  r = scriptedBridge([draftReply([packet('A')], { duplicates: ['A'] })]);
+  assert.strictEqual(await ext._test.describeTask('x', { repo: '/tmp' }, { bridge: r.bridge }), undefined);
+  assert.strictEqual(r.calls.length, 1);
+});
+
+test('the panel offers Describe a change and routes it, with the composer text, to the extension', () => {
+  const html = fs.readFileSync(path.join(EXT, 'media', 'panel.html'), 'utf8');
+  const js = fs.readFileSync(path.join(EXT, 'media', 'panel.js'), 'utf8');
+  assert.ok(/id="describe"[^>]*>Describe a change</.test(html));
+  assert.ok(/\$\('describe'\)\.addEventListener\('click'.*type: 'describe', text: \$\('question'\)\.value\.trim\(\)/.test(js));
+  assert.ok(/m\.type === 'describe'/.test(fs.readFileSync(path.join(EXT, 'extension.js'), 'utf8')));
 });
 
 (async () => {

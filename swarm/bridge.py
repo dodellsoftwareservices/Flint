@@ -9,6 +9,8 @@ Every command prints JSON. `ask` streams one JSON object per line as models fini
                        [--models 3 | --model a:free,b:free] [--no-synthesis] [--no-study]
                        [--paid off|auto|always]
     bridge.py task     --repo PATH --title T [--detail D] [--file F --start N --end M --selection-file S]
+    bridge.py interview --repo PATH --request TEXT [--answers-file F] [--model M] [--steps 8]
+    bridge.py interview-queue --repo PATH --tasks-file F [--priority 1]
     bridge.py queue-get    --repo PATH --id ID
     bridge.py queue-edit   --repo PATH --id ID [--title T] [--detail D] [--kind K]
                            [--priority N] [--acceptance TEXT ...] [--allowed-path P ...]
@@ -79,6 +81,7 @@ from learn import Ledger  # noqa: E402
 # flint.py imports it as `from swarm import providers` once the repo root is on its path.
 import providers  # noqa: E402
 from app import SwarmApplication  # noqa: E402
+import interview  # noqa: E402
 
 CONSULT = HERE / "state" / "consult" / "learn.json"
 MAX_SELECTION = 12_000
@@ -941,6 +944,131 @@ def cmd_task(a):
     return 0
 
 
+def _repo_files(repo):
+    r = subprocess.run(["git", "-C", repo, "ls-files"], capture_output=True, text=True, timeout=30)
+    return r.stdout.splitlines() if r.returncode == 0 else []
+
+
+def _repo_grep(repo):
+    """grep(name): (path, line, text) for each tracked line of `repo` containing `name`."""
+    def grep(name):
+        r = subprocess.run(["git", "-C", repo, "grep", "-n", "-I", "-w", "-F", "-e", name],
+                           capture_output=True, text=True, timeout=30)
+        rows = []
+        for raw in r.stdout.splitlines()[:300]:
+            parts = raw.split(":", 2)
+            if len(parts) == 3 and parts[1].isdigit():
+                rows.append((parts[0], int(parts[1]), parts[2]))
+        return rows
+    return grep
+
+
+def _queue_state(c, drafts):
+    """What would stop these tasks being queued: the queue's room and titles already used."""
+    facade = SwarmApplication.for_config(c, daemon=swarmd)
+    q = facade.queue()
+    pending = q.pending()
+    seen = {r["title"].strip().lower() for r in pending + app().read_jsonl(q.done)}
+    room = c.get("max_queue", 20) - len(pending)
+    return {"queued": len(pending), "max_queue": c.get("max_queue", 20),
+            "queue_full": room < len(drafts),
+            "duplicates": [t["title"] for t in drafts if t["title"].strip().lower() in seen]}
+
+
+def cmd_interview(a):
+    """Turn a plain-language wish into a work order the swarm can finish, without queueing it.
+
+    One or two read-only model turns look at the project and draft the packet; swarm/interview.py
+    makes it a packet the scope gate accepts and checks its files are real. A wish too vague to act
+    on comes back as questions, and the editor asks them and calls this again with the answers."""
+    repo = str(Path(a.repo).expanduser().resolve())
+    c = config_for(repo)
+    if not os.environ.get("OPENROUTER_API_KEY"):
+        emit({"ok": False, "error": f"OPENROUTER_API_KEY is not set; add it to {ROOT / '.env'}"})
+        return 2
+    answers = []
+    if a.answers_file:
+        answers = [tuple(x) for x in json.loads(Path(a.answers_file).read_text()) if len(x) == 2]
+    prompt = interview.draft_prompt(a.request, name=Path(repo).name, test_cmd=c.get("test_cmd"),
+                                    files=_repo_files(repo), answers=answers)
+    tried, draft, requests = [], None, 0
+    for model in pick_models(c, 3, a.model.split(",") if a.model else None):
+        res = run_flint(prompt, repo, model, a.steps, study=False, timeout=a.timeout)
+        requests += res.get("requests") or 0
+        if not res.get("ok"):
+            tried.append(f"{model}: {res.get('error')}")
+            continue
+        try:
+            draft = interview.parse_draft(res["text"])
+        except ValueError as e:
+            tried.append(f"{model}: {e}")
+            continue
+        draft["model"] = model
+        break
+    if draft is None:
+        emit({"ok": False, "error": "no model could draft that: " + "; ".join(tried)[-500:],
+              "requests": requests})
+        return 2
+    root = Path(repo)
+    prepared = interview.prepare(
+        draft, test_cmd=c.get("test_cmd"), exists=lambda p: (root / p).is_file(),
+        is_dir=lambda p: (root / p).is_dir(), grep=_repo_grep(repo))
+    for i, t in enumerate(prepared["tasks"], 1):
+        gap = swarmd.scope_gap({"title": t["title"], "detail": t["detail"], "kind": t["kind"],
+                                "acceptance": t["acceptance"], "origin": "cursor"}, c)
+        if gap:
+            prepared["warnings"].append(f"step {i}: {gap}" if len(prepared["tasks"]) > 1 else gap)
+            t["needs_attention"] = True
+    state = _queue_state(c, prepared["tasks"])
+    emit({"ok": True, "repo": repo, "model": draft["model"], "requests": requests,
+          "test_cmd": c.get("test_cmd"), **prepared, **state,
+          "preview": interview.preview(prepared, test_cmd=c.get("test_cmd")),
+          "is_target": is_target(repo), "daemon_running": daemon_running()})
+    return 0
+
+
+def cmd_interview_queue(a):
+    """Queue the work order `interview` drafted, in order, each step waiting for the one before."""
+    c = config_for(a.repo)
+    tasks = json.loads(Path(a.tasks_file).read_text())
+    if not isinstance(tasks, list) or not tasks:
+        emit({"ok": False, "error": "no tasks to queue"})
+        return 2
+    state = _queue_state(c, tasks)
+    if state["queue_full"] or state["duplicates"]:
+        emit({"ok": False, "error": ("the queue has no room for " + str(len(tasks)) + " more task(s)")
+              if state["queue_full"] else "already queued or tried: " + "; ".join(state["duplicates"]),
+              **state})
+        return 2
+    facade = SwarmApplication.for_config(c, daemon=swarmd)
+    ids = []
+    for t in tasks:
+        try:
+            row = facade.add_task(t["title"], t.get("detail") or t["title"], t.get("kind") or "feature",
+                                  priority=a.priority, origin="cursor",
+                                  acceptance=t.get("acceptance") or None,
+                                  allowed_paths=t.get("allowed_paths") or None,
+                                  depends_on=[ids[-1]] if ids else None)
+        except ValueError as e:
+            row, why = None, str(e)
+        else:
+            why = "the queue refused it"
+        if not row:
+            # Never leave half a chain: the later steps would wait on one that does not exist.
+            q = facade.queue()
+            for done in reversed(ids):
+                try:
+                    q.remove(done)
+                except (KeyError, ValueError):
+                    pass
+            emit({"ok": False, "error": f"could not queue “{t['title']}”: {why}", "rolled_back": len(ids)})
+            return 2
+        ids.append(row["id"])
+    emit({"ok": True, "ids": ids, "queued": len(ids), "is_target": is_target(c["repo"]),
+          "daemon_running": daemon_running()})
+    return 0
+
+
 def cmd_evidence(a):
     """What was recorded about one task's attempts, newest first.
 
@@ -1331,6 +1459,19 @@ def main(argv=None):
             s.add_argument("--preview", action="store_true",
                            help="say what would be queued, and whether it is workable, "
                                 "without queueing it")
+    s = sub.add_parser("interview", help="draft a work order from a plain-language wish")
+    s.add_argument("--repo", required=True)
+    s.add_argument("--request", required=True)
+    s.add_argument("--answers-file", help='JSON [["question", "answer"], ...] from earlier rounds')
+    s.add_argument("--model", help="comma-separated model ids instead of sampling")
+    s.add_argument("--steps", type=int, default=8)
+    s.add_argument("--timeout", type=int, default=240, help="seconds per model")
+    s.set_defaults(fn=cmd_interview)
+    s = sub.add_parser("interview-queue", help="queue the work order `interview` drafted, in order")
+    s.add_argument("--repo", required=True)
+    s.add_argument("--tasks-file", required=True)
+    s.add_argument("--priority", type=int, default=1, choices=(0, 1, 2))
+    s.set_defaults(fn=cmd_interview_queue)
     s = sub.add_parser("evidence")
     s.add_argument("--repo", required=True)
     s.add_argument("--id", required=True)

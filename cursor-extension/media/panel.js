@@ -984,6 +984,7 @@
     renderUpdateVersion(updateState);
     vscode.postMessage({ type: 'updateInstall' });
   });
+  $('describe').addEventListener('click', () => vscode.postMessage({ type: 'describe', text: $('question').value.trim(), withCode: $('withCode').checked }));
   $('queue').addEventListener('click', () => vscode.postMessage({ type: 'queue', title: $('question').value.trim(), withCode: $('withCode').checked }));
   $('start').addEventListener('click', () => vscode.postMessage({ type: 'start' }));
   $('drain').addEventListener('click', () => vscode.postMessage({ type: 'stop', repo: status && status.repo, drain: true }));

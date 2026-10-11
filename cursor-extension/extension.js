@@ -528,6 +528,110 @@ async function queueTask(title, ctx) {
   refreshStatus();
 }
 
+// ---------------------------------------------------------------- the task interviewer
+
+/** Ask the questions a drafted work order came back with. Returns [[question, answer], ...],
+ *  or null when the person walks away. */
+async function askInterviewQuestions(questions) {
+  const got = [];
+  for (const q of questions) {
+    let answer;
+    if (q.options && q.options.length) {
+      const other = 'Something else…';
+      answer = await vscode.window.showQuickPick([...q.options, other],
+        { title: 'One question before I plan this', placeHolder: q.ask });
+      if (answer === other) answer = await vscode.window.showInputBox({ prompt: q.ask });
+    } else {
+      answer = await vscode.window.showInputBox({ title: 'One question before I plan this', prompt: q.ask });
+    }
+    if (!answer || !answer.trim()) return null;
+    got.push([q.ask, answer.trim()]);
+  }
+  return got;
+}
+
+/** One drafting round: the wish (and what they have answered so far) in, a checked work order out. */
+function draftWorkOrder(bridge, repo, request, answers) {
+  return vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Notification, title: 'Flint is turning that into a work order…' },
+    () => withTempFile(JSON.stringify(answers), (f) =>
+      bridge(['interview', '--repo', repo, '--request', request, '--answers-file', f])));
+}
+
+/**
+ * Plain words in, queued work out. The person says what they want; a model looks at the project
+ * and drafts the packet (the files, the checks, the steps in order); they read it in everyday
+ * language and say yes. Nothing is queued until they do, and a wish too vague to plan comes back
+ * as one or two questions rather than a task that fails an hour later.
+ */
+async function describeTask(prefill, ctx, deps = {}) {
+  const bridge = deps.bridge || bridgeJson;
+  const repo = (ctx && ctx.repo) || repoFor(currentEditor() && currentEditor().document.uri);
+  if (!repo) { vscode.window.showWarningMessage('Open a file in a Git project first.'); return undefined; }
+  let request = (prefill || '').trim() || await vscode.window.showInputBox({
+    title: 'What do you want done?',
+    prompt: 'Say it the way you would to a person. You do not need to know how.',
+    placeHolder: 'e.g. Make the jump feel floatier, or: players can’t tell when stamina runs out' });
+  if (!request || !request.trim()) return undefined;
+  const answers = [];
+  for (let round = 0; round < 4; round++) {
+    const wish = ctx && ctx.text
+      ? `${request}\n\n(They had selected lines ${ctx.start}-${ctx.end} of ${where(ctx)}:\n${String(ctx.text).slice(0, 3000)})`
+      : request;
+    let res;
+    try { res = await draftWorkOrder(bridge, repo, wish, answers); }
+    catch (e) { vscode.window.showErrorMessage(`Flint swarm: ${e.message}`); return undefined; }
+    if (!res || res.ok === false) {
+      vscode.window.showErrorMessage(`Flint couldn’t plan that: ${(res && res.error) || 'no answer'}. Try again in a minute, or word it differently.`);
+      return undefined;
+    }
+    if (res.blocked === 'questions') {
+      const got = await askInterviewQuestions(res.questions);
+      if (!got) return undefined;
+      answers.push(...got);
+      continue;
+    }
+    if (res.blocked) {
+      vscode.window.showWarningMessage('Flint couldn’t break that into steps. Try saying what you want to see happen.');
+      return undefined;
+    }
+    if (res.queue_full) { vscode.window.showWarningMessage(`The queue is full (${res.queued}/${res.max_queue}).`); return undefined; }
+    if (res.duplicates && res.duplicates.length) {
+      vscode.window.showWarningMessage(`Already queued or tried: ${res.duplicates.join('; ')}.`);
+      return undefined;
+    }
+    const careful = res.warnings.length > 0 || res.tasks.some((t) => t.needs_attention);
+    const act = await vscode.window.showInformationMessage(
+      res.tasks.length > 1 ? `Queue these ${res.tasks.length} steps?` : `Queue “${res.tasks[0].title}”?`,
+      { modal: true, detail: res.preview }, careful ? 'Queue anyway' : 'Queue', 'Change my request');
+    if (act === 'Change my request') {
+      request = await vscode.window.showInputBox({ prompt: 'What do you want done?', value: request }) || '';
+      if (!request.trim()) return undefined;
+      continue;
+    }
+    if (!act) return undefined;
+    try {
+      const queued = await withTempFile(JSON.stringify(res.tasks), (f) =>
+        bridge(['interview-queue', '--repo', repo, '--tasks-file', f]));
+      if (queued.ok === false) { vscode.window.showErrorMessage(`Flint swarm: ${queued.error}`); return undefined; }
+      const hint = queued.daemon_running ? 'The running swarm will pick it up next.'
+        : queued.is_target ? 'Start the swarm to work on it.'
+          : 'The swarm is set up for another project; start it here to work on this.';
+      const more = await vscode.window.showInformationMessage(
+        `Queued ${queued.queued} step${queued.queued === 1 ? '' : 's'}. ${hint}`,
+        ...(queued.daemon_running ? [] : ['Start swarm']));
+      if (more === 'Start swarm') await startGrind(repo);
+      refreshStatus();
+      return queued;
+    } catch (e) {
+      vscode.window.showErrorMessage(`Flint swarm: ${e.message}`);
+      return undefined;
+    }
+  }
+  vscode.window.showWarningMessage('That took too many rounds of questions. Try a more specific request.');
+  return undefined;
+}
+
 async function cmdQueue() {
   await queueTask(null, await codeContext(currentEditor()));
 }
@@ -1319,6 +1423,8 @@ class SwarmPanel {
         { backend: m.backend, model: m.model, customUrl: m.customUrl });
     } else if (m.type === 'queue') {
       await queueTask(m.title, m.withCode ? await codeContext(currentEditor()) : null);
+    } else if (m.type === 'describe') {
+      await describeTask(m.text, m.withCode ? await codeContext(currentEditor()) : null);
     } else if (m.type === 'vote') {
       bridgeJson(['vote', '--model', m.model, '--useful', m.useful ? '1' : '0']).catch((e) => vscode.window.showErrorMessage(e.message));
     } else if (m.type === 'open') {
@@ -1496,6 +1602,11 @@ function activate(context) {
     panel.post({ type: 'tab', tab: 'help' });
   });
   reg('flintSwarm.installFlint', installFlint);
+  reg('flintSwarm.describeTask', async () => {
+    const editor = currentEditor();
+    // Only code the person actually selected is part of the wish; the function under the cursor is not.
+    return describeTask(null, editor && !editor.selection.isEmpty ? await codeContext(editor) : null);
+  });
   reg('flintSwarm.showCustomize', async () => {
     await panel.reveal();
     panel.post({ type: 'tab', tab: 'skin' });
@@ -1534,4 +1645,4 @@ module.exports = { activate, deactivate,
     idleFor, supportsSecondarySidebar, showActivity, providerChoices, provState, chosenBackend,
     providerArgs, promptForApiKey, maybePromptForApiKey, updateVersion,
     updateClicks, installExtensionUpdate, MAX_UPDATE_CLICKS, UPDATE_CLICKS_KEY,
-    installCommand, installFlint, DEFAULT_INSTALL_DIR } };
+    installCommand, installFlint, DEFAULT_INSTALL_DIR, describeTask, askInterviewQuestions } };
