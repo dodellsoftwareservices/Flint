@@ -8,6 +8,7 @@
   const threads = saved.threads || [];          // [{id, kind, question, where, repo, cards:{}, order:[], done}]
   let status = saved.status || null, info = saved.info || null;
   let landed = saved.landed || null, parked = saved.parked || null;
+  let landedMeta = saved.landedMeta || null;     // {base, branch, ready, undo} from the review
   let settings = saved.settings || null;
   let skin = saved.skin || null;                // custom look: colors, background, fonts, fx
   let updateState = saved.updateState || { count: 0, version: '0.0.0', busy: false };
@@ -18,7 +19,7 @@
 
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-  const save = () => vscode.setState({ threads: threads.slice(-20), status, info, tab, landed, parked, settings, skin, updateState });
+  const save = () => vscode.setState({ threads: threads.slice(-20), status, info, tab, landed, landedMeta, parked, settings, skin, updateState });
   // Cents are the unit that matters under a dollar: the first few questions cost fractions of one.
   const money = (n) => '$' + Number(n || 0).toFixed(Math.abs(Number(n) || 0) < 1 ? 4 : 2);
 
@@ -518,18 +519,28 @@
 
   // ---------------------------------------------------------------- landed
 
+  /** One landed change as a card: what it does and how it was checked in everyday words, what it
+   *  touches, and the things you can do with it. Nothing here needs to know what a branch is. */
   function landedRow(cmt) {
-    const bits = [cmt.model ? `<span class="dim">${R.esc(cmt.model)}</span>` : null,
-      cmt.reward != null ? `reward <b>${Number(cmt.reward).toFixed(2)}</b>` : null,
-      cmt.goal_item ? `goal item ${cmt.goal_item}` : null,
-      cmt.usd ? money(cmt.usd) : null].filter(Boolean).join(' · ');
-    const row = el('div', 'qrow');
+    const row = el('div', 'qrow lcard' + (cmt.accepted ? ' accepted' : ''));
     row.dataset.sha = cmt.sha;
+    const state = cmt.accepted ? '<span class="ok">in your project</span>' : 'ready for you to accept';
+    const files = (cmt.files || []).map((f) => `<li><span class="dim">${R.esc(f.how)}</span> <code>${R.esc(f.path)}</code></li>`).join('')
+      + (cmt.more_files ? `<li class="dim">and ${cmt.more_files} more</li>` : '');
+    const warn = cmt.conflict === true
+      ? '<p class="note warn">This overlaps with changes you’ve already made, so Flint can’t add it on its own.</p>' : '';
+    const together = !cmt.accepted && cmt.includes > 1
+      ? `<p class="dim">Accepting this also brings in the ${cmt.includes - 1} earlier change${cmt.includes > 2 ? 's' : ''} Flint made first.</p>` : '';
     row.appendChild(el('div', 'qmain',
-      `<span class="qtitle">${R.esc(cmt.subject)}</span>` +
-      `<span class="qmeta"><code>${R.esc(cmt.short)}</code> · ${bits}</span>`));
-    row.appendChild(el('div', 'qactions',
-      `<button class="icon lshow" title="Open this commit as a diff">diff</button>`));
+      `<span class="qtitle">${R.esc(cmt.title || cmt.subject)}</span>` +
+      `<span class="qmeta">${state}${cmt.size ? ' · ' + R.esc(cmt.size) : ''}</span>`));
+    row.appendChild(el('div', 'card-body',
+      `<p>${R.esc(cmt.does || '')}</p><p class="dim">${R.esc(cmt.checked || '')}</p>${together}${warn}`
+      + (files ? `<details><summary>What it touches</summary><ul class="files">${files}</ul></details>` : '')
+      + '<div class="plain-actions">'
+      + (cmt.accepted ? '' : '<button type="button" class="lac laccept" title="Add this change to your project">Accept into my project</button>')
+      + '<button type="button" class="lac ltry" title="Open a separate copy to look at or run, without touching your project">Try it</button>'
+      + '<button type="button" class="lac lshow" title="See exactly which lines changed">See changes</button></div>'));
     return row;
   }
 
@@ -540,11 +551,17 @@
       list.innerHTML = '';
       return;
     }
-    head.innerHTML = `<div class="qhead"><span>${landed.length} commit(s) on <b>`
-      + `${R.esc(String(status && status.trunk || 'trunk'))}</b></span></div>`;
+    const meta = landedMeta || {};
+    const ready = meta.ready != null ? meta.ready : landed.filter((c) => !c.accepted).length;
+    const into = meta.branch ? ` into <b>${R.esc(meta.branch)}</b>` : '';
+    head.innerHTML = `<div class="qhead"><span>${ready
+      ? `${ready} change${ready === 1 ? '' : 's'} ready to accept${into}`
+      : landed.length ? 'Everything Flint has finished is already in your project' : ''}</span>`
+      + (meta.undo ? `<button id="lundo" class="secondary" title="Take back the last change you accepted">Undo “${R.esc(String(meta.undo.title).slice(0, 40))}”</button>` : '')
+      + '</div>';
     list.innerHTML = '';
     if (!landed.length) {
-      list.innerHTML = '<p class="dim">Nothing has landed yet.</p>';
+      list.innerHTML = '<p class="dim">Nothing is ready yet. When Flint finishes a task and it passes its checks, it shows up here for you to accept.</p>';
       return;
     }
     for (const cmt of landed) list.appendChild(landedRow(cmt));
@@ -575,6 +592,18 @@
     return bits.join(' · ');
   }
 
+  /** What happened to a task, in words, with the buttons that do something about it. */
+  function plainBlock(t) {
+    const p = t.plain;
+    if (!p || (p.state === 'ready' && !(p.actions || []).length) || p.state === 'running') return '';
+    const acts = (p.actions || []).filter((a) => a.id !== 'wait');
+    return `<div class="plain ${R.esc(p.state)}"><div class="plain-head">${R.esc(p.headline)}</div>`
+      + `<div class="plain-why">${R.esc(p.why)}</div>`
+      + (acts.length ? '<div class="plain-actions">' + acts.map((a) =>
+        `<button type="button" class="plain-act" data-act="${R.esc(a.id)}" data-paths="${R.esc((a.paths || []).join('\n'))}">${R.esc(a.label)}</button>`).join('') + '</div>' : '')
+      + '</div>';
+  }
+
   function queueRow(t) {
     const row = el('div', 'qrow' + (t.claimed ? ' claimed' : ''));
     row.dataset.id = t.id;
@@ -588,6 +617,8 @@
       (t.evidence ? `<button class="icon qevidence" title="What happened on the last attempt">🔍</button>` : '') +
       `<button class="icon qedit" title="Edit this task">✎</button>` +
       `<button class="icon qdel" title="Remove this task from the queue">✕</button>`));
+    const plain = plainBlock(t);
+    if (plain) row.appendChild(el('div', 'qplain', plain));
     if (open.has(t.id)) {
       const parts = [];
       if (t.detail) parts.push(`<div class="md">${R.render(t.detail)}${t.detail_truncated ? '<p class="dim">…</p>' : ''}</div>`);
@@ -628,6 +659,8 @@
     head.innerHTML = status
       ? `<div class="qhead"><span>${tasks.length} of ${max} queued for <b>${R.esc(status.repo.split('/').pop())}</b></span>` +
         `<button id="qclear" class="secondary"${tasks.length ? '' : ' disabled'}>Clear all</button></div>`
+        + (status.overview ? `<div class="overview">${plainBlock({ plain: status.overview })
+          || `<div class="plain ${R.esc(status.overview.state)}"><div class="plain-head">${R.esc(status.overview.headline)}</div><div class="plain-why">${R.esc(status.overview.why)}</div></div>`}</div>` : '')
       : '<span class="dim">Loading the queue…</span>';
     list.innerHTML = '';
     if (!tasks.length) {
@@ -653,16 +686,17 @@
     for (const t of rows) {
       const row = el('div', 'qrow');
       row.dataset.id = t.id;
-      const bits = [R.esc(t.status)];
-      if (t.failure_class) bits.push(`<b>${R.esc(t.failure_class)}</b>`);
-      if (t.stage) bits.push(R.esc(t.stage));
-      if (t.why) bits.push(R.esc(String(t.why).slice(0, 120)));
+      // The words for what happened come from the bridge; the raw stage and class stay in the
+      // tooltip for anyone who wants them.
+      const raw = [t.status, t.failure_class, t.stage].filter(Boolean).join(' · ');
       row.appendChild(el('div', 'qmain',
-        `<span class="qtitle">${R.esc(t.title)}</span><span class="qmeta">${bits.join(' · ')}</span>`));
+        `<span class="qtitle">${R.esc(t.title)}</span><span class="qmeta" title="${R.esc(raw)}">${t.status === 'split' ? 'cut into smaller pieces' : 'Flint gave up on this'}</span>`));
       row.appendChild(el('div', 'qactions',
         `<button class="icon prequeue" title="Put this task back in the queue, attempts cleared">↻</button>`
         + '<button class="icon pdismiss" title="Dismiss this abandoned task; preserve its logs and patches" aria-label="Dismiss abandoned task">×</button>'
         + (t.handoff ? `<button class="icon pwhy" data-path="${R.esc(t.handoff)}" title="Open the handoff for this attempt">why</button>` : '')));
+      const plain = plainBlock(t);
+      if (plain) row.appendChild(el('div', 'qplain', plain));
       list.appendChild(row);
     }
   }
@@ -789,7 +823,9 @@
       const prevShas = new Set((landed || []).map((c) => c.sha));
       const isFirstLoad = landed === null;
       const commits = msg.commits || [];
-      landed = commits; save(); if (tab === 'landed') renderLanded();
+      landed = commits;
+      landedMeta = { base: msg.base, branch: msg.branch, ready: msg.ready, undo: msg.undo };
+      save(); if (tab === 'landed') renderLanded();
       if (!isFirstLoad && skin && skin.confettiOnLand && commits.some((c) => !prevShas.has(c.sha))) burstConfetti();
     }
     else if (msg.type === 'parked') { parked = msg.parked || []; save(); if (tab === 'queue') renderParked(); }
@@ -842,10 +878,34 @@
       vscode.postMessage({ type: 'parkedDismiss', repo: status && status.repo });
       return;
     }
+    const act = e.target.closest('.plain-act');
+    if (act) {
+      const rowEl = act.closest('.qrow');
+      const id = rowEl ? rowEl.dataset.id : null;
+      const from = act.closest('#parkedList') ? 'parked' : (rowEl ? 'queue' : 'overview');
+      const t = from === 'parked' ? (parked || []).find((x) => x.id === id) : queued(id);
+      vscode.postMessage({ type: 'plainAction', action: act.dataset.act, id, from, repo: status && status.repo,
+        paths: act.dataset.paths ? act.dataset.paths.split('\n') : [], title: t ? t.title : '',
+        headline: t && t.plain ? t.plain.headline : '', claimed: !!(t && t.claimed), blocks: (t && t.blocks) || [] });
+      return;
+    }
+    if (e.target.closest('#lundo')) {
+      vscode.postMessage({ type: 'acceptUndo', repo: status && status.repo });
+      return;
+    }
     const landedRowEl = e.target.closest('#landedList .qrow');
     if (landedRowEl) {
-      vscode.postMessage({ type: 'showCommit', sha: landedRowEl.dataset.sha, repo: status && status.repo });
-      return;
+      const cmt = (landed || []).find((c) => c.sha === landedRowEl.dataset.sha) || {};
+      const base = { repo: status && status.repo, sha: landedRowEl.dataset.sha };
+      if (e.target.closest('.laccept')) {
+        vscode.postMessage({ type: 'acceptChange', ...base, title: cmt.title || cmt.subject || '', does: cmt.does || '',
+          includes: cmt.includes || 1, branch: landedMeta && landedMeta.branch, base: landedMeta && landedMeta.base });
+      } else if (e.target.closest('.ltry')) {
+        vscode.postMessage({ type: 'tryChange', ...base });
+      } else if (e.target.closest('.lshow')) {
+        vscode.postMessage({ type: 'showCommit', ...base });
+      }
+      return;                                   // the rest of a card (its text, its file list) is just for reading
     }
     const parkedRowEl = e.target.closest('#parkedList .qrow');
     if (parkedRowEl) {

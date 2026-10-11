@@ -25,7 +25,7 @@ class BridgeCase(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        self.root = Path(d.name)
+        self.root = Path(d.name).resolve()     # /var/... is /private/var/...: one spelling, or the repo looks untuned
         (self.root / "configs").mkdir()
         for name in ("state", "logs", "wt"):
             (self.root / name).mkdir()
@@ -50,6 +50,19 @@ class BridgeCase(unittest.TestCase):
             p = patch.object(swarmd, attr, value)
             p.start()
             self.addCleanup(p.stop)
+        # The day's request counter is shared machine state; a test must not depend on it.
+        class Budget:
+            def __init__(self, *a, **kw): pass
+            def snapshot(self):
+                return {"spent_today": 0, "usable": 600, "cap": 800, "reserve": 200, "remaining": 600,
+                        "resets_utc": "2099-01-01T00:00+00:00", "resets_local": "8:00 PM",
+                        "hours_to_reset": 5.0, "owner_window_now": False}
+        p = patch.object(swarmd, "Budget", Budget)
+        p.start()
+        self.addCleanup(p.stop)
+        p = patch.object(bridge, "CONSULT", self.root / "consult" / "learn.json")
+        p.start()
+        self.addCleanup(p.stop)
         p = patch.dict(os.environ, {"OPENROUTER_API_KEY": "sk-or-test"})
         p.start()
         self.addCleanup(p.stop)
@@ -60,6 +73,11 @@ class BridgeCase(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             rc = bridge.main(list(argv))
         return rc, [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+
+    def queue(self):
+        """The repository's own queue, with its state directory selected as the bridge would."""
+        from swarm.app import SwarmApplication
+        return SwarmApplication.for_repo(str(self.repo), daemon=swarmd).queue()
 
     def write_json(self, name, value):
         path = self.root / name

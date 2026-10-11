@@ -19,6 +19,10 @@ Every command prints JSON. `ask` streams one JSON object per line as models fini
     bridge.py queue-requeue --repo PATH --id ID
     bridge.py queue-remove --repo PATH --id ID [--cascade]
     bridge.py landed   --repo PATH [--limit 20]
+    bridge.py review   --repo PATH [--limit 20]
+    bridge.py accept   --repo PATH --sha SHA
+    bridge.py accept-undo --repo PATH
+    bridge.py try      --repo PATH --sha SHA
     bridge.py import-bugs --repo PATH [--limit 5] [--file PATH]
     bridge.py parked   --repo PATH [--limit 20]
     bridge.py queue-clear  --repo PATH [--include-claimed]
@@ -82,6 +86,8 @@ from learn import Ledger  # noqa: E402
 import providers  # noqa: E402
 from app import SwarmApplication  # noqa: E402
 import interview  # noqa: E402
+import explain  # noqa: E402
+import accept  # noqa: E402
 
 CONSULT = HERE / "state" / "consult" / "learn.json"
 MAX_SELECTION = 12_000
@@ -538,9 +544,11 @@ def _journal_line(j):
     return f"{j.get('iso', '')[11:16]} {j.get('event', '')} {extra} {what}".strip()
 
 
-def queue_row(t, rows, full=False):
+def queue_row(t, rows, full=False, world=None):
     """One queued task as the editor shows it. `full` carries the whole detail, for the edit form;
-    the list view only needs enough to recognise the task."""
+    the list view only needs enough to recognise the task. `world` is what the task's situation
+    depends on outside the row: {"daemon_running", "budget"}; the task's own state is explained in
+    plain words under "plain" either way."""
     detail = (t.get("detail") or "").strip()
     row = {"id": t["id"], "title": t.get("title", ""), "kind": t.get("kind", "feature"),
            "priority": t.get("priority", 0), "attempts": t.get("attempts", 0),
@@ -558,6 +566,11 @@ def queue_row(t, rows, full=False):
            "note": (t.get("notes") or [t.get("note")] or [None])[-1]}
     row["detail"] = detail if full else detail[:400]
     row["detail_truncated"] = not full and len(detail) > 400
+    row["allowed_paths"] = list(t.get("allowed_paths") or [])
+    world = world or {}
+    row["plain"] = explain.for_task(
+        {**t, "scope_gap": row["scope_gap"]}, daemon_running=world.get("daemon_running"),
+        titles={r["id"]: r.get("title", "") for r in rows}, budget=world.get("budget"))
     return row
 
 
@@ -646,6 +659,59 @@ def cmd_landed(a):
     return 0
 
 
+def _accepts_log():
+    return app().state_dir / "accepts.jsonl"
+
+
+def cmd_review(a):
+    """What the swarm landed, as cards a person can read, and what accepting each would do."""
+    c = config_for(a.repo)
+    facade = SwarmApplication.for_config(c, daemon=swarmd)
+    base, trunk = c.get("base_branch", "main"), swarmd.trunk_name(c)
+    cards = accept.build_cards(facade.landed(a.limit or 20), repo=c["repo"], base=base, trunk=trunk,
+                               done=facade.done(), journal=facade.journal())
+    last = accept.last_accept(_accepts_log())
+    emit({"ok": True, "repo": c["repo"], "base": base, "trunk": trunk,
+          "branch": accept.current_branch(c["repo"]), "commits": cards,
+          "ready": sum(not k["accepted"] for k in cards),
+          "undo": {"title": last["title"], "at": last["at"], "commits": last["commits"]} if last else None})
+    return 0
+
+
+def cmd_accept(a):
+    """Merge a landed change (and the swarm commits before it) into the person's own branch."""
+    c = config_for(a.repo)
+    facade = SwarmApplication.for_config(c, daemon=swarmd)
+    row = next((k for k in facade.landed(60) if k["sha"] == a.sha), None)
+    task = next((t for t in facade.done() if row and t["id"] == row.get("task")), None)
+    title = (task or {}).get("title") or (row or {}).get("subject", "")
+    res = accept.accept(c["repo"], c.get("base_branch", "main"), swarmd.trunk_name(c), a.sha,
+                        log_path=_accepts_log(), task_title=title)
+    emit(res)
+    return 0 if res["ok"] else 2
+
+
+def cmd_accept_undo(a):
+    c = config_for(a.repo)
+    SwarmApplication.for_config(c, daemon=swarmd)
+    res = accept.undo(c["repo"], _accepts_log())
+    emit(res)
+    return 0 if res["ok"] else 2
+
+
+def cmd_try(a):
+    """A separate copy of a landed change to open and run, leaving the project untouched."""
+    c = config_for(a.repo)
+    SwarmApplication.for_config(c, daemon=swarmd)
+    parent = swarmd.wt_root() / "_try"
+    parent.mkdir(parents=True, exist_ok=True)
+    accept.prune_copies(c["repo"], parent, keep=2)
+    dest = parent / f"{a.sha[:8]}-{int(time.time() * 1000)}"
+    res = accept.try_copy(c["repo"], a.sha, dest)
+    emit(res)
+    return 0 if res["ok"] else 2
+
+
 def cmd_parked(a):
     """Tasks the swarm gave up on, and whose failure each was."""
     c = config_for(a.repo)
@@ -667,6 +733,9 @@ def cmd_parked(a):
             "failure_class": j.get("failure_class") or (swarmd.failure_class(
                 j["stage"], raw, edited=j.get("edit_calls")) if j.get("stage") else None),
             "why": swarmd.reportable(raw)[:400],
+            "allowed_paths": list(d.get("allowed_paths") or []),
+            "plain": explain.for_task({**d, "last_stage": j.get("stage") or d.get("last_stage"),
+                                       "note": raw or d.get("note")}),
             "handoff": next((str(p / "HANDOFF.md") for p in
                              sorted((app().state_dir / "attempts").glob(f"{d['id']}-*"), reverse=True)
                              if (p / "HANDOFF.md").is_file()), None)})
@@ -874,7 +943,10 @@ def cmd_status(a):
         run = json.loads((app().state_dir / "run.json").read_text())
     except (OSError, ValueError):
         run = None
-    emit({"repo": c["repo"], "is_target": is_target(c["repo"]), "daemon_running": daemon_running(),
+    running_now = daemon_running()
+    world = {"daemon_running": running_now, "budget": budget}
+    queue_rows = [queue_row(t, pending, world=world) for t in pending]
+    emit({"repo": c["repo"], "is_target": is_target(c["repo"]), "daemon_running": running_now,
           "now": facade.now(), "health": facade.health(24),
           "run": run,
           "config_path": str(app().config_path), "config_kind": swarmd.config_kind(),
@@ -891,7 +963,9 @@ def cmd_status(a):
           "roadmap": facade.roadmap() if c.get("roadmap_file") else None,
           # Spare-time work: what it last found, and what is standing it down right now.
           "idle": facade.idle(),
-          "queue": [queue_row(t, pending) for t in pending],
+          "queue": queue_rows,
+          "overview": explain.overview({"queue": queue_rows, "daemon_running": running_now,
+                                        "budget": budget}),
           "max_queue": c.get("max_queue", 20),
           "kinds": list(swarmd.KINDS),
           "landed": sum(t.get("status") == "done" for t in done),
@@ -1459,6 +1533,19 @@ def main(argv=None):
             s.add_argument("--preview", action="store_true",
                            help="say what would be queued, and whether it is workable, "
                                 "without queueing it")
+    s = sub.add_parser("review", help="landed changes as plain-language cards")
+    s.add_argument("--repo", required=True)
+    s.add_argument("--limit", type=int, default=20)
+    s.set_defaults(fn=cmd_review)
+    for name, fn, helptext in (("accept", cmd_accept, "merge a landed change into your own branch"),
+                               ("try", cmd_try, "a separate copy of a landed change to look at")):
+        s = sub.add_parser(name, help=helptext)
+        s.add_argument("--repo", required=True)
+        s.add_argument("--sha", required=True)
+        s.set_defaults(fn=fn)
+    s = sub.add_parser("accept-undo", help="take back the last accepted change")
+    s.add_argument("--repo", required=True)
+    s.set_defaults(fn=cmd_accept_undo)
     s = sub.add_parser("interview", help="draft a work order from a plain-language wish")
     s.add_argument("--repo", required=True)
     s.add_argument("--request", required=True)

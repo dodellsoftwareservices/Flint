@@ -78,7 +78,7 @@ const vscode = {
   },
   version: '1.108.0',
   EventEmitter,
-  Uri: { joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath, ...parts), toString() { return 'vscode-resource:' + this.fsPath; } }) },
+  Uri: { file: (p) => ({ fsPath: p, scheme: 'file' }), joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath, ...parts), toString() { return 'vscode-resource:' + this.fsPath; } }) },
   StatusBarAlignment: { Left: 1 }, ProgressLocation: { Notification: 15 }, ViewColumn: { One: 1 },
   SymbolKind: { 5: 'Class', 11: 'Function', Class: 5, Function: 11 }, Range, Position: class { constructor(l, c) { this.line = l; this.character = c; } },
 };
@@ -830,6 +830,206 @@ test('the panel offers Describe a change and routes it, with the composer text, 
   assert.ok(/id="describe"[^>]*>Describe a change</.test(html));
   assert.ok(/\$\('describe'\)\.addEventListener\('click'.*type: 'describe', text: \$\('question'\)\.value\.trim\(\)/.test(js));
   assert.ok(/m\.type === 'describe'/.test(fs.readFileSync(path.join(EXT, 'extension.js'), 'utf8')));
+});
+
+
+const PLAIN_STATUS = {
+  ...QUEUE_STATUS,
+  overview: { state: 'ready', headline: 'Flint isn’t running', why: '2 tasks waiting.', actions: [{ id: 'start', label: 'Start Flint' }] },
+  queue: [
+    { ...QUEUE_STATUS.queue[0], plain: { state: 'stuck', headline: 'This needs a file Flint isn’t allowed to change',
+      why: 'The change makes a check in tools/verify.py fail.',
+      actions: [{ id: 'allow', label: 'Allow tools/verify.py and try again', paths: ['tools/verify.py', 'plugin/Bridge.cpp'] }, { id: 'drop', label: 'Drop it' }] } },
+    { ...QUEUE_STATUS.queue[1], plain: { state: 'running', headline: 'Being worked on right now', why: 'x', actions: [] } },
+    { ...QUEUE_STATUS.queue[2], plain: { state: 'ready', headline: 'Next in line', why: 'x', actions: [] } },
+  ],
+};
+
+test('the queue says what happened to each task in words, with buttons, and stays quiet when nothing needs saying', () => {
+  const { els, send } = panelHarness;
+  send({ type: 'status', data: PLAIN_STATUS });
+  send({ type: 'tab', tab: 'queue' });
+  const out = els.queueList.text();
+  assert.ok(out.includes('This needs a file Flint isn’t allowed to change'));
+  assert.ok(out.includes('class="plain-act" data-act="allow" data-paths="tools/verify.py\nplugin/Bridge.cpp"'));
+  assert.ok(!out.includes('Being worked on right now'), 'a running row already says so');
+  assert.ok(!out.includes('Next in line'), 'an ordinary waiting task needs no commentary');
+  assert.ok(els.queueHead.text().includes('Flint isn’t running') && els.queueHead.text().includes('data-act="start"'));
+});
+
+test('a plain-English button sends what the extension needs to act on that task', () => {
+  const { handlers, sent } = panelHarness;
+  sent.length = 0;
+  const button = (act, paths, where) => ({ dataset: { act, paths: paths || '' },
+    closest: (sel) => ({ '.qrow': where === 'overview' ? null : { dataset: { id: 't1' } }, '#parkedList': where === 'parked' ? {} : null })[sel] || null });
+  handlers['doc:click'](hit({ '.plain-act': button('allow', 'tools/verify.py\nplugin/Bridge.cpp') }));
+  assert.deepStrictEqual(sent, [{ type: 'plainAction', action: 'allow', id: 't1', from: 'queue', repo: '/r/demo',
+    paths: ['tools/verify.py', 'plugin/Bridge.cpp'], title: 'Handle empty input',
+    headline: 'This needs a file Flint isn’t allowed to change', claimed: false, blocks: [{ id: 't3', title: 'Write tests' }] }]);
+  sent.length = 0;
+  handlers['doc:click'](hit({ '.plain-act': button('start', '', 'overview') }));
+  assert.strictEqual(sent[0].from, 'overview');
+});
+
+/** The extension's side of those buttons, with the bridge and the other commands scripted. */
+function harnessFor(replies = {}) {
+  const calls = [], did = [];
+  const bridge = async (args) => { calls.push(args); const r = replies[args[0]]; return typeof r === 'function' ? r(args) : r || { ok: true }; };
+  const note = (name) => async (m) => { did.push([name, m]); return name === 'describeTask' ? replies.describeTask : undefined; };
+  return { calls, did, deps: { bridge, refresh: async () => {}, describeTask: note('describeTask'), queueGet: note('queueGet'),
+    queueRemove: note('queueRemove'), dismissParked: note('dismissParked'), showEvidence: note('showEvidence'),
+    startGrind: note('startGrind'), cmdTogglePaid: note('cmdTogglePaid') } };
+}
+
+test('Try again puts a task Flint gave up on back in the queue first, then tries it now', async () => {
+  resetUi();
+  const h = harnessFor({ 'queue-requeue': { ok: true, task: { id: 't9' } } });
+  await ext._test.plainAction({ action: 'retry', id: 't1', from: 'parked', repo: '/r' }, h.deps);
+  assert.deepStrictEqual(h.calls.map((c) => [c[0], c[4]]), [['queue-requeue', 't1'], ['queue-retry', 't9']]);
+});
+
+test('Allow adds the named files to what the task may change, and never invents a limit', async () => {
+  resetUi();
+  let h = harnessFor({ 'queue-get': { task: { id: 't1', allowed_paths: ['core/ffi.rs', 'tools/verify.py'] } } });
+  await ext._test.plainAction({ action: 'allow', id: 't1', from: 'queue', repo: '/r', paths: ['tools/verify.py', 'plugin/Bridge.cpp'] }, h.deps);
+  const edit = h.calls.find((c) => c[0] === 'queue-edit');
+  assert.deepStrictEqual(edit.slice(5), ['--allowed-path', 'core/ffi.rs', '--allowed-path', 'tools/verify.py', '--allowed-path', 'plugin/Bridge.cpp']);
+  h = harnessFor({ 'queue-get': { task: { id: 't1', allowed_paths: [] } } });
+  await ext._test.plainAction({ action: 'allow', id: 't1', from: 'queue', repo: '/r', paths: ['x.py'] }, h.deps);
+  assert.ok(!h.calls.some((c) => c[0] === 'queue-edit'), 'a task with no limit has nothing to allow; adding a path would create one');
+  assert.ok(h.calls.some((c) => c[0] === 'queue-retry'));
+});
+
+test('Make it smaller re-plans the task, then offers to remove the original', async () => {
+  resetUi();
+  const h = harnessFor({ describeTask: { ok: true, queued: 2 } });
+  vscode.__pick = () => 'Remove it';
+  await ext._test.plainAction({ action: 'narrow', id: 't1', from: 'parked', repo: '/r', title: 'Pin receive_hit',
+    headline: 'The assistant read around but never started writing' }, h.deps);
+  const [, wish] = h.did.find(([n]) => n === 'describeTask');
+  assert.ok(wish.includes('Pin receive_hit') && wish.includes('read around but never started writing') && wish.includes('smaller steps'));
+  assert.deepStrictEqual(h.did.find(([n]) => n === 'dismissParked')[1], { repo: '/r', id: 't1' });
+  resetUi();
+  const k = harnessFor({ describeTask: undefined });          // they backed out of the plan
+  await ext._test.plainAction({ action: 'narrow', id: 't1', from: 'queue', repo: '/r', title: 'x' }, k.deps);
+  assert.ok(!k.did.some(([n]) => n === 'queueRemove' || n === 'dismissParked'), 'the original stays unless smaller steps were queued');
+});
+
+test('Rewrite, Drop, See what happened, Start and Use the paid budget reach the commands that do them', async () => {
+  resetUi();
+  let h = harnessFor({ 'queue-requeue': { ok: true, task: { id: 't7' } } });
+  await ext._test.plainAction({ action: 'rewrite', id: 't1', from: 'parked', repo: '/r' }, h.deps);
+  assert.deepStrictEqual(h.did[0], ['queueGet', { repo: '/r', id: 't7' }]);
+  h = harnessFor();
+  await ext._test.plainAction({ action: 'drop', id: 't1', from: 'queue', repo: '/r', title: 'T', claimed: false, blocks: [] }, h.deps);
+  assert.deepStrictEqual(h.did[0], ['queueRemove', { repo: '/r', id: 't1', title: 'T', claimed: false, blocks: [] }]);
+  for (const [action, name] of [['evidence', 'showEvidence'], ['start', 'startGrind'], ['paid', 'cmdTogglePaid']]) {
+    h = harnessFor();
+    await ext._test.plainAction({ action, id: 't1', from: 'queue', repo: '/r' }, h.deps);
+    assert.strictEqual(h.did[0][0], name);
+  }
+});
+
+
+const CARDS = {
+  type: 'landed', base: 'main', branch: 'main', ready: 1, undo: { title: 'Say hello with a name', at: 1, commits: 1 },
+  commits: [
+    { sha: 'bbb222', short: 'bbb222', subject: 'Add a farewell', title: 'Add a farewell', does: 'People can say goodbye.',
+      checked: 'Before it landed, it passed the project’s checks and a second model reviewed it and approved.',
+      size: '1 file, 2 lines added', accepted: false, includes: 2, conflict: true,
+      files: [{ how: 'added', path: 'bye.py', added: 2, deleted: 0 }], more_files: 0 },
+    { sha: 'aaa111', short: 'aaa111', subject: 'Say hello with a name', title: 'Say hello with a name', does: 'Greeting by name works.',
+      checked: 'Before it landed, it passed the project’s checks.', size: '1 file', accepted: true, includes: 0, files: [], more_files: 0 },
+  ],
+};
+
+test('the landed tab shows each change as a card in everyday words, with accept, try and undo', () => {
+  const { els, send } = panelHarness;
+  send({ type: 'status', data: QUEUE_STATUS });
+  send(CARDS);
+  send({ type: 'tab', tab: 'landed' });
+  const head = els.landedHead.text(), out = els.landedList.text();
+  assert.ok(head.includes('1 change ready to accept into <b>main</b>'), head);
+  assert.ok(head.includes('id="lundo"') && head.includes('Undo “Say hello with a name”'));
+  assert.ok(out.includes('Add a farewell') && out.includes('People can say goodbye.'));
+  assert.ok(out.includes('ready for you to accept') && out.includes('in your project'));
+  assert.ok(out.includes('Accept into my project') && out.includes('Try it') && out.includes('See changes'));
+  assert.strictEqual(out.split('Accept into my project').length - 1, 1, 'a change already in your project is not offered again');
+  assert.ok(out.includes('also brings in the 1 earlier change'), 'accepting the newer one says what comes along');
+  assert.ok(out.includes('overlaps with changes you’ve already made'));
+  assert.ok(out.includes('<code>bye.py</code>'));
+  assert.ok(!/trunk|worktree|swarm\/|harness/.test(head + out), 'no machinery in the words');
+});
+
+test('the card buttons send what the extension needs, and the rest of a card only reads', () => {
+  const { handlers, sent } = panelHarness;
+  const click = (sel, sha = 'bbb222') => handlers['doc:click'](hit({ [sel]: {}, '#landedList .qrow': { dataset: { sha } } }));
+  sent.length = 0;
+  click('.laccept');
+  assert.deepStrictEqual(sent, [{ type: 'acceptChange', repo: '/r/demo', sha: 'bbb222', title: 'Add a farewell',
+    does: 'People can say goodbye.', includes: 2, branch: 'main', base: 'main' }]);
+  sent.length = 0;
+  click('.ltry');
+  click('.lshow');
+  assert.deepStrictEqual(sent, [{ type: 'tryChange', repo: '/r/demo', sha: 'bbb222' }, { type: 'showCommit', repo: '/r/demo', sha: 'bbb222' }]);
+  sent.length = 0;
+  click('.card-body');
+  assert.deepStrictEqual(sent, [], 'clicking the text of a card does nothing');
+  handlers['doc:click'](hit({ '#lundo': {} }));
+  assert.deepStrictEqual(sent, [{ type: 'acceptUndo', repo: '/r/demo' }]);
+});
+
+test('Accept names the branch, takes the change in, and offers an Undo that works', async () => {
+  resetUi();
+  const { bridge, calls } = scriptedBridge([{ ok: true, commits: 2, before: 'a', after: 'b' }, { ok: true, title: 'Add a farewell', how: 'went back to how it was' }]);
+  const m = { repo: '/r', sha: 'bbb222', title: 'Add a farewell', does: 'People can say goodbye.', includes: 2, branch: 'main', base: 'main' };
+  vscode.__pick = (msg, buttons) => (buttons.includes('Accept') ? 'Accept' : buttons.includes('Undo') ? 'Undo' : undefined);
+  let refreshed = 0;
+  const res = await ext._test.acceptChange(m, { bridge, refreshLanded: async () => { refreshed++; } });
+  assert.strictEqual(res.ok, true);
+  const modal = vscode.__shown.find((x) => x.detail);
+  assert.strictEqual(modal.msg, 'Accept “Add a farewell” into “main”?');
+  assert.ok(/also brings in the 1 earlier change/.test(modal.detail) && /undo it right afterwards/.test(modal.detail));
+  assert.deepStrictEqual(calls.map((c) => c.args[0]), ['accept', 'accept-undo']);
+  assert.ok(/Added to your project: “Add a farewell” \(and 1 earlier\)/.test(vscode.__shown[1].msg));
+  assert.ok(/Took back “Add a farewell”; your project went back to how it was/.test(vscode.__info));
+  assert.strictEqual(refreshed, 2);
+});
+
+test('Accept does nothing unless confirmed, and says plainly why a refusal happened', async () => {
+  resetUi();
+  let r = scriptedBridge([]);
+  assert.strictEqual(await ext._test.acceptChange({ repo: '/r', sha: 'x', title: 'T', branch: 'main' }, { bridge: r.bridge }), undefined);
+  assert.strictEqual(r.calls.length, 0, 'closing the dialog accepts nothing');
+  vscode.__pick = (msg, buttons) => (buttons.includes('Accept') ? 'Accept' : undefined);
+  const warned = [];
+  const realWarn = vscode.window.showWarningMessage;
+  vscode.window.showWarningMessage = (msg) => { warned.push(msg); return Promise.resolve(undefined); };
+  try {
+    r = scriptedBridge([{ ok: false, reason: 'unsaved', detail: 'You have changes you haven’t committed in app.py. Commit or set them aside, then try again.' }]);
+    const res = await ext._test.acceptChange({ repo: '/r', sha: 'x', title: 'T', branch: 'main' }, { bridge: r.bridge, refreshLanded: async () => {} });
+    assert.strictEqual(res.reason, 'unsaved');
+    assert.deepStrictEqual(warned, ['You have changes you haven’t committed in app.py. Commit or set them aside, then try again.']);
+    r = scriptedBridge([{ ok: false, reason: 'conflict' }]);
+    await ext._test.acceptChange({ repo: '/r', sha: 'x', title: 'T', branch: 'main' }, { bridge: r.bridge, refreshLanded: async () => {} });
+    assert.strictEqual(warned[1], 'This overlaps with your own work.');
+  } finally { vscode.window.showWarningMessage = realWarn; }
+});
+
+test('Try it opens a separate copy in a new window; Undo reports a refusal kindly', async () => {
+  resetUi();
+  let opened = null;
+  const r = scriptedBridge([{ ok: true, path: '/wt/_try/bbb222-1' }]);
+  await ext._test.tryChange({ repo: '/r', sha: 'bbb222' }, { bridge: r.bridge, open: async (p) => { opened = p; } });
+  assert.strictEqual(opened, '/wt/_try/bbb222-1');
+  assert.deepStrictEqual(r.calls[0].args, ['try', '--repo', '/r', '--sha', 'bbb222']);
+  const u = scriptedBridge([{ ok: false, reason: 'nothing_to_undo', detail: 'There’s no accepted change to take back.' }]);
+  const warned = [];
+  const realWarn = vscode.window.showWarningMessage;
+  vscode.window.showWarningMessage = (msg) => { warned.push(msg); return Promise.resolve(undefined); };
+  try { await ext._test.undoAccept({ repo: '/r' }, { bridge: u.bridge, refreshLanded: async () => {} }); }
+  finally { vscode.window.showWarningMessage = realWarn; }
+  assert.deepStrictEqual(warned, ['There’s no accepted change to take back.']);
 });
 
 (async () => {

@@ -15,6 +15,22 @@ machine, so after installing it:
 
 Already have a Flint checkout? Set **Flint Swarm: Flint Path** to it instead.
 
+## What you can do without knowing how it works
+
+- **Describe a change.** Say what you want in plain words, such as “make the jump feel floatier”.
+  Flint looks at your project, asks a question or two only if it has to, and shows you a plan:
+  the steps, the files each one changes, and “you’ll know it worked when…”. Nothing is queued until
+  you say yes. If a change would also need a file you didn’t mention (a second place that repeats a
+  value), Flint adds it and tells you.
+- **See what happened to a task, in words.** The Queue says why a task is waiting, stuck or
+  blocked (“the free models are busy, trying again at 4:20 PM”, “this needs a file Flint isn’t
+  allowed to change”), with the button that fixes it: try again, make it smaller, allow those files,
+  rewrite it, drop it.
+- **Review and accept.** Finished work appears on the Changes tab as a card: what it does, how it was
+  checked, what it touches. **Try it** opens a separate copy to look at. **Accept into my project**
+  adds it to the branch you’re on, only if that is safe (right branch, nothing uncommitted in the
+  files it changes, no clash), and **Undo** takes it back.
+
 Flint runs on macOS, and on Linux and Windows through WSL. Agents' shell commands are sandboxed
 on macOS only; elsewhere they run with your user's permissions. Licensed under MIT.
 

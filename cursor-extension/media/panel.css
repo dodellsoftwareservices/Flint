@@ -105,6 +105,23 @@ button.icon { display: inline-grid; place-items: center; min-width: 24px; min-he
 button.icon:hover:not(:disabled) { background: var(--ghost-hover); }
 .tool-button { padding: 3px 0; color: var(--vscode-descriptionForeground); background: transparent; font-size: 11px; }
 .tool-button:hover:not(:disabled) { color: var(--vscode-foreground); background: transparent; }
+.qplain { flex-basis: 100%; padding: 2px 0 6px; }
+.plain { border-left: 3px solid var(--hairline); padding: 4px 8px; font-size: 12px; line-height: 1.45; }
+.plain-head { font-weight: 600; }
+.plain-why { color: var(--vscode-descriptionForeground); margin-top: 1px; }
+.plain.waiting, .plain.blocked { border-left-color: var(--vscode-charts-yellow, #cca700); }
+.plain.stuck { border-left-color: var(--vscode-charts-red, #f14c4c); }
+.plain.ready { border-left-color: var(--vscode-charts-blue, #3794ff); }
+.plain-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.plain-act { font-size: 11px; padding: 2px 8px; }
+.overview { margin: 6px 0 8px; }
+.lcard { flex-direction: column; align-items: stretch; cursor: default; padding: 9px 8px; }
+.lcard.accepted { opacity: 0.7; }
+.lcard .card-body { padding-top: 4px; }
+.lcard .card-body p { margin: 4px 0; }
+.lcard .files { margin: 4px 0 0; padding-left: 16px; font-size: 11px; }
+.lcard details summary { cursor: pointer; font-size: 11px; color: var(--vscode-descriptionForeground); }
+.lac { font-size: 11px; padding: 2px 8px; }
 .tool-button.primary { color: var(--vscode-textLink-foreground); font-weight: 600; }
 .tool-button.primary:hover:not(:disabled) { color: var(--vscode-textLink-activeForeground); }
 .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }

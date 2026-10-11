@@ -412,6 +412,11 @@ class TaskQueue:
                 model_failure_count, now)
             task.update(transition.counters)
             task["status"] = transition.status
+            if stage:
+                # What the attempt ended as, kept on the row so the editor can say it in words.
+                task["last_stage"] = stage
+            if not ok:
+                task["last_failure_class"] = failure_class
             if transition.not_before is not None:
                 task["not_before"] = transition.not_before
             if transition.note is not None:

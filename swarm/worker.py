@@ -216,7 +216,7 @@ class Worker(threading.Thread):
             except CapReached:
                 d.log("quota/window pause — deferring task", self.name)
                 self.q.release(task["id"], False, "quota/window pause", defer=60,
-                               failure_class="harness", **self.spent())
+                               failure_class="harness", stage="deferred", **self.spent())
                 # 22 of these in one day, ten minutes each, while the local count read
                 # 1025/1000 and OpenRouter reported fewer requests used. Ask before sleeping,
                 # and sleep no longer than the interval at which the next ask is due.
@@ -226,7 +226,7 @@ class Worker(threading.Thread):
                 self.rest(min(600, d.allowance_recheck(c) or 600))
             except ProviderDown as e:
                 self.q.release(task["id"], False, f"provider unavailable: {str(e)[:200]}", defer=30,
-                               failure_class="harness", **self.spent())
+                               failure_class="harness", stage="deferred", **self.spent())
                 if self.pick(c=c) is None:
                     # No model can take a turn. Sleep until the first one is back, not blindly.
                     # Wake for the first model that may implement, not the first in the pool.
@@ -249,7 +249,7 @@ class Worker(threading.Thread):
             except Exception as e:
                 if self.stop.is_set():
                     self.q.release(task["id"], False, "run stopped; changes retained", defer=1,
-                                   failure_class="harness", **self.spent())
+                                   failure_class="harness", stage="interrupted", **self.spent())
                     return
                 described = d.describe_error(e)
                 d.log(f"error on {task['id']}: {described['kind']}: {described['err']}", self.name)

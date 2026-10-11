@@ -1034,10 +1034,75 @@ async function showLanded(repo) {
   repo = repo || repoFor(currentEditor() && currentEditor().document.uri);
   if (!repo) return;
   try {
-    panel.post({ type: 'landed', ...(await bridgeJson(['landed', '--repo', repo, '--limit', '20'])) });
+    panel.post({ type: 'landed', ...(await bridgeJson(['review', '--repo', repo, '--limit', '20'])) });
   } catch (e) {
     panel.post({ type: 'notice', text: e.message, level: 'error' });
   }
+}
+
+/** Words for each way an Accept or an Undo can be turned down. */
+function refusalText(res) {
+  return res.detail || ({ wrong_branch: 'You’re on a different branch than Flint’s changes go into.',
+    unsaved: 'You have changes that aren’t committed yet.', conflict: 'This overlaps with your own work.',
+    not_ours: 'That isn’t one of Flint’s changes.' }[res.reason]) || 'That didn’t go through, and nothing was changed.';
+}
+
+/**
+ * Take a landed change into the project. Always says which branch it is going into first, because
+ * that is the one thing a person can get wrong; the bridge refuses (and leaves everything as it was)
+ * for the rest: uncommitted work in the same files, a clash, the wrong branch. The success message
+ * carries an Undo, so a change you regret is one click away.
+ */
+async function acceptChange(m, deps = {}) {
+  const bridge = deps.bridge || bridgeJson;
+  const repo = panelRepo(m);
+  if (!repo || !m.sha) return undefined;
+  const where = m.branch || m.base || 'your project';
+  const also = m.includes > 1 ? `\n\nThis also brings in the ${m.includes - 1} earlier change${m.includes > 2 ? 's' : ''} Flint made first.` : '';
+  const go = await vscode.window.showInformationMessage(
+    `Accept “${m.title}” into “${where}”?`,
+    { modal: true, detail: `${m.does || ''}${also}\n\nIt goes into the branch you’re on now, “${where}”. You can undo it right afterwards.` },
+    'Accept');
+  if (go !== 'Accept') return undefined;
+  let res;
+  try { res = await bridge(['accept', '--repo', repo, '--sha', m.sha]); }
+  catch (e) { vscode.window.showErrorMessage(`Flint swarm: ${e.message}`); return undefined; }
+  if (res.ok === false) {
+    vscode.window.showWarningMessage(refusalText(res));
+    return res;
+  }
+  const n = res.commits || 1;
+  const next = await vscode.window.showInformationMessage(
+    `Added to your project: “${m.title}”${n > 1 ? ` (and ${n - 1} earlier)` : ''}.`, 'Undo');
+  if (next === 'Undo') await undoAccept({ repo }, deps);
+  await (deps.refreshLanded || showLanded)(repo);
+  return res;
+}
+
+async function undoAccept(m, deps = {}) {
+  const bridge = deps.bridge || bridgeJson;
+  const repo = panelRepo(m);
+  if (!repo) return undefined;
+  let res;
+  try { res = await bridge(['accept-undo', '--repo', repo]); }
+  catch (e) { vscode.window.showErrorMessage(`Flint swarm: ${e.message}`); return undefined; }
+  if (res.ok === false) vscode.window.showWarningMessage(refusalText(res));
+  else vscode.window.showInformationMessage(`Took back “${res.title}”; your project ${res.how}.`);
+  await (deps.refreshLanded || showLanded)(repo);
+  return res;
+}
+
+/** A separate copy of the change, opened in its own window. Your project is not touched. */
+async function tryChange(m, deps = {}) {
+  const bridge = deps.bridge || bridgeJson;
+  const repo = panelRepo(m);
+  if (!repo || !m.sha) return undefined;
+  let res;
+  try { res = await bridge(['try', '--repo', repo, '--sha', m.sha]); }
+  catch (e) { vscode.window.showErrorMessage(`Flint swarm: ${e.message}`); return undefined; }
+  if (res.ok === false) { vscode.window.showWarningMessage(refusalText(res)); return res; }
+  await (deps.open || ((p) => vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(p), { forceNewWindow: true })))(res.path);
+  return res;
 }
 
 /** `git show <sha>` for a landed commit, in a read-only editor. */
@@ -1087,6 +1152,76 @@ async function dismissParked(m) {
     vscode.window.showErrorMessage(`Flint swarm: ${e.message}`);
   }
   await refreshStatus();
+}
+
+/**
+ * The buttons under a task's plain-English explanation. Each is one decision a person can make
+ * without knowing how the swarm works: try again, make it smaller, let it touch those files,
+ * rewrite it, drop it. A task Flint gave up on is put back in the queue before anything is done
+ * to it, so every action applies to a live task.
+ */
+async function plainAction(m, deps = {}) {
+  const d = { bridge: bridgeJson, describeTask, queueGet, queueRemove, dismissParked, showEvidence,
+    startGrind, cmdTogglePaid, refresh: refreshStatus, ...deps };
+  const repo = panelRepo(m);
+  if (!repo) return;
+  const parked = m.from === 'parked';
+  const fail = (why) => vscode.window.showErrorMessage(`Flint swarm: ${why}`);
+  const revive = async () => {
+    if (!parked) return { id: m.id };
+    const res = await d.bridge(['queue-requeue', '--repo', repo, '--id', m.id]);
+    if (res.ok === false) { fail(res.error); return null; }
+    return res.task;
+  };
+  const drop = () => (parked
+    ? d.dismissParked({ repo, id: m.id })
+    : d.queueRemove({ repo, id: m.id, title: m.title, claimed: !!m.claimed, blocks: m.blocks || [] }));
+  try {
+    if (m.action === 'retry') {
+      const t = await revive();
+      const res = t && await d.bridge(['queue-retry', '--repo', repo, '--id', t.id]);
+      if (res && res.ok === false) fail(res.error);
+    } else if (m.action === 'allow') {
+      const t = await revive();
+      if (!t) return;
+      const row = (await d.bridge(['queue-get', '--repo', repo, '--id', t.id])).task;
+      const have = row.allowed_paths || [];
+      if (!have.length) {
+        // No file limit means nothing is being refused. Adding paths would *create* a limit.
+        await d.bridge(['queue-retry', '--repo', repo, '--id', t.id]);
+        vscode.window.showInformationMessage('This task has no limit on which files it can change, so I just put it back in line.');
+      } else {
+        const merged = [...new Set([...have, ...(m.paths || [])])];
+        const res = await d.bridge(['queue-edit', '--repo', repo, '--id', t.id,
+          ...merged.flatMap((p) => ['--allowed-path', p])]);
+        if (res.ok === false) fail(res.error);
+        else vscode.window.showInformationMessage(`Allowed ${(m.paths || []).join(', ')} and put the task back in line.`);
+      }
+    } else if (m.action === 'narrow') {
+      const wish = `${m.title || 'This task'}\n\nThe last try didn’t land (${m.headline || 'it got stuck'}). `
+        + 'Break this into smaller steps, each naming the file it changes and how we’ll know it worked.';
+      const queued = await d.describeTask(wish, { repo });
+      if (queued) {
+        const ok = await vscode.window.showInformationMessage(
+          'The smaller steps are queued. Remove the original task now?', 'Remove it', 'Keep it');
+        if (ok === 'Remove it') await drop();
+      }
+    } else if (m.action === 'rewrite') {
+      const t = await revive();
+      if (t) await d.queueGet({ repo, id: t.id });
+    } else if (m.action === 'drop') {
+      await drop();
+    } else if (m.action === 'evidence') {
+      await d.showEvidence({ repo, id: m.id });
+    } else if (m.action === 'start') {
+      await d.startGrind(repo);
+    } else if (m.action === 'paid') {
+      await d.cmdTogglePaid();
+    }
+  } catch (e) {
+    fail(e.message);
+  }
+  await d.refresh();
 }
 
 async function showReport() {
@@ -1423,6 +1558,14 @@ class SwarmPanel {
         { backend: m.backend, model: m.model, customUrl: m.customUrl });
     } else if (m.type === 'queue') {
       await queueTask(m.title, m.withCode ? await codeContext(currentEditor()) : null);
+    } else if (m.type === 'acceptChange') {
+      await acceptChange(m);
+    } else if (m.type === 'acceptUndo') {
+      await undoAccept(m);
+    } else if (m.type === 'tryChange') {
+      await tryChange(m);
+    } else if (m.type === 'plainAction') {
+      await plainAction(m);
     } else if (m.type === 'describe') {
       await describeTask(m.text, m.withCode ? await codeContext(currentEditor()) : null);
     } else if (m.type === 'vote') {
@@ -1645,4 +1788,5 @@ module.exports = { activate, deactivate,
     idleFor, supportsSecondarySidebar, showActivity, providerChoices, provState, chosenBackend,
     providerArgs, promptForApiKey, maybePromptForApiKey, updateVersion,
     updateClicks, installExtensionUpdate, MAX_UPDATE_CLICKS, UPDATE_CLICKS_KEY,
-    installCommand, installFlint, DEFAULT_INSTALL_DIR, describeTask, askInterviewQuestions } };
+    installCommand, installFlint, DEFAULT_INSTALL_DIR, describeTask, askInterviewQuestions,
+    plainAction, acceptChange, undoAccept, tryChange } };

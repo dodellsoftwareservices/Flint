@@ -344,8 +344,11 @@ class BridgeSchemaNormalizedTests(StageRepoCase):
                "config_tuned_available", "quota_mode", "daemon_paid_configured",
                "trunk", "trunk_ahead", "roadmap", "idle", "queue", "max_queue",
                "kinds", "landed", "parked", "budget", "experiment", "spend",
-               "stale_seconds", "wallet", "recent"}
+               "stale_seconds", "wallet", "recent",
+               # What is going on, in one sentence: the queue's plain-English banner.
+               "overview"}
         self.assertEqual(set(snap), top)
+        self.assertEqual(set(snap["overview"]), {"state", "headline", "why", "actions"})
         # With no daemon running, the live status is absent, not fabricated.
         self.assertIsNone(snap["now"])
         self.assertIsNone(snap["run"])
@@ -411,7 +414,10 @@ class BridgeSchemaNormalizedTests(StageRepoCase):
                           "priority", "attempts", "claimed", "origin", "status",
                           "not_before", "created", "depth", "acceptance",
                           "depends_on", "allow_test_changes", "harness_failures",
-                          "blocks", "scope_gap", "evidence", "note"})
+                          "blocks", "scope_gap", "evidence", "note",
+                          # The files the task may change, and its state in everyday words.
+                          "allowed_paths", "plain"})
+        self.assertEqual(set(row["plain"]), {"state", "headline", "why", "actions"})
         self.assertEqual(row["kind"], "feature")
         self.assertIsNone(row["status"])  # status is set only on claim/release
         self.assertEqual(row["blocks"], [])

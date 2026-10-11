@@ -2,7 +2,7 @@
   "name": "flint-swarm",
   "displayName": "Flint Swarm",
   "description": "Point a swarm of free OpenRouter coding models at the code you are working on: parallel answers, a tested task queue, and repeatable harness training. Drives a local Flint checkout, which the extension can install for you.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "dodellsoftwareservices",
   "license": "MIT",
   "repository": {
