@@ -80,7 +80,11 @@ def attempt_lines(task, attempts_dir, limit=3, max_chars=1_200):
 # Paths a task names in its own words. Anything outside this set is a guess about what matters,
 # and a guess is what filled these prompts with a lecture on parking-garage real options.
 CODE_PATH = re.compile(
-    r"[\w][\w./-]*\.(?:py|js|cjs|mjs|jsx|ts|tsx|json|md|html|css|rs|toml|h|hpp|c|cc|cpp)\b")
+    r"[\w][\w./-]*\.(?:py|js|cjs|mjs|jsx|ts|tsx|json|md|html|css|rs|toml|h|hpp|c|cc|cpp|"
+    # What a game is written in besides the above: Unity (cs), Godot (gd, tscn, tres, gdshader),
+    # Lua engines, JVM and Go engines, Swift, shaders. Without these a task that names Player.cs
+    # got no code in its prompt, and a C# class outlined to an empty string.
+    r"cs|gd|gdshader|tscn|tres|lua|java|kt|kts|go|swift|glsl|hlsl|wgsl|shader|yml|yaml)\b")
 GAME_DIR = re.compile(r"\b(games/([\w.-]+))/")
 # Definitions worth an outline when a file is too long to show: Python and JavaScript
 # functions, classes, and the consts a game's module keeps its tables in.
@@ -100,13 +104,38 @@ C_DEFINITION = re.compile(
     r"^\s*(?:typedef\b|(?:struct|enum|union|class|namespace)\s+\w+|#\s*define\s+\w+)"
     r"|^(?!(?:return|if|else|for|while|switch|case|do|goto|sizeof)\b)"
     r"[A-Za-z_][\w:<>,*& ]*[\s*&]~?[A-Za-z_][\w:]*\s*\(")
+# C#, Java, Kotlin and Swift (Unity, Android and JVM engines, iOS): types, and methods whether or not
+# they carry a modifier (Unity writes `void Update()` bare).
+_MODS = (r"(?:(?:public|private|protected|internal|static|abstract|sealed|partial|override|virtual|"
+         r"async|final|open|data|unsafe|extern|new|readonly|synchronized|native|const|inline|suspend|"
+         r"fileprivate|mutating|lazy|convenience|required)\s+)")
+CLASSY_DEFINITION = re.compile(
+    rf"^\s*{_MODS}*(?:class|struct|interface|enum|record|namespace|object|trait|protocol|extension)\s+\w+"
+    rf"|^\s*{_MODS}*(?:fun|func)\s+(?:<[^>]*>\s*)?[\w.]+\s*\("
+    rf"|^\s*{_MODS}+[\w<>\[\],.?]+\s+\w+\s*(?:<[^>]*>)?\s*\("          # public int Score(
+    rf"|^\s*{_MODS}+\w+\s*\("                                               # public Player(
+    r"|^\s*(?!(?:return|new|else|if|for|foreach|while|switch|using|throw|await|var|case|do|lock)\b)"
+    r"[\w<>\[\],.?]+\s+\w+\s*\([^;=]*\)\s*(?:where\b[^{]*)?(?:\{|=>|$)")  # void Update() {
+# Go: funcs (with a receiver), types, consts and vars at file scope.
+GO_DEFINITION = re.compile(r"^(?:func\s+(?:\([^)]*\)\s*)?\w+|type\s+\w+|const\s+\w+|var\s+\w+|const\s*\(|var\s*\()")
+# Lua: functions however they are bound.
+LUA_DEFINITION = re.compile(
+    r"^\s*(?:local\s+)?function\s+[\w.:]+|^\s*(?:local\s+)?[\w.]+\s*=\s*function\b|^\s*local\s+\w+\s*=\s*\{")
+# GDScript: functions, signals, the class's own variables and constants at its top level.
+GD_DEFINITION = re.compile(
+    r"^(?:static\s+)?func\s+\w+|^class(?:_name)?\s+\w+|^signal\s+\w+|^extends\s+\w+|"
+    r"^(?:@export[^\n]*\s+|@onready\s+)?(?:var|const|enum)\s+\w+")
 LANGUAGE_DEFINITION = {".rs": RUST_DEFINITION,
                        **dict.fromkeys((".h", ".hpp", ".hh", ".c", ".cc", ".cpp", ".cxx"),
-                                       C_DEFINITION)}
+                                       C_DEFINITION),
+                       **dict.fromkeys((".cs", ".java", ".kt", ".kts", ".swift"), CLASSY_DEFINITION),
+                       ".go": GO_DEFINITION, ".lua": LUA_DEFINITION, ".gd": GD_DEFINITION}
 # The name a definition line introduces, for matching against the names a task mentions.
 DEFINED_NAME = re.compile(
-    r"\b(?:fn|struct|enum|union|trait|type|mod|def|class|function|const|static|let|var|define)"
-    r"\s+(\w+)")
+    # A receiver (Go: `func (p *Player) Jump(`) is skipped; a qualified name (`function M.update(`,
+    # `func Player:jump(`) is taken by its last part, which is what a task would call it.
+    r"\b(?:fn|struct|enum|union|trait|type|mod|def|class|class_name|function|func|fun|const|static|"
+    r"let|var|define|signal|interface|record|object)\s+(?:\([^)]*\)\s*)?(?:<[^>]*>\s*)?([\w.:]+)")
 DECLARED_NAME = re.compile(r"(~?[A-Za-z_]\w*)\s*\(")   # a C function: the name before its "("
 
 
@@ -135,7 +164,19 @@ def _span_end(lines, start, max_lines, name=""):
     block ends (Python), or where its braces balance. A declaration that ends in `;` before
     any brace opens (a prototype, an alias) ends on that line."""
     stop = min(len(lines), start + max_lines)
-    if Path(str(name)).suffix.lower() == ".py":
+    suffix = Path(str(name)).suffix.lower()
+    if suffix == ".lua":
+        # No braces: a function runs to the `end` that matches it. Count the words that open and
+        # close a block, ignoring strings and `--` comments.
+        depth = 0
+        for i in range(start, stop):
+            code = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|--.*', "", lines[i])
+            for word in re.findall(r"\b(function|if|for|while|repeat|end|until)\b", code):
+                depth += 1 if word in ("function", "if", "for", "while", "repeat") else -1
+            if i > start and depth <= 0 or (i == start and depth <= 0 and "end" in code):
+                return i
+        return stop - 1
+    if suffix in (".py", ".gd"):
         indent = len(lines[start]) - len(lines[start].lstrip())
         end = start
         for i in range(start + 1, stop):
@@ -156,7 +197,7 @@ def _span_end(lines, start, max_lines, name=""):
     return stop - 1
 
 
-def named_definitions(text, name, wanted, max_lines=150, limit=4):
+def named_definitions(text, name, wanted, max_lines=80, limit=4):
     """(first, last) 1-based line spans of the definitions in a file whose names the task uses.
 
     An outline says where receive_hit is; the task is usually about what it does. A name counts
@@ -167,7 +208,7 @@ def named_definitions(text, name, wanted, max_lines=150, limit=4):
         if not pattern.match(line):
             continue
         m = DEFINED_NAME.search(line) or DECLARED_NAME.search(line)
-        defined = m and m.group(1)
+        defined = m and re.split(r"[.:]", m.group(1))[-1]
         if not defined or defined not in wanted:
             continue
         end = _span_end(lines, i, max_lines, name)
@@ -177,7 +218,8 @@ def named_definitions(text, name, wanted, max_lines=150, limit=4):
     # Names the task calls (`ErCombat::receive_hit(`) before names it only mentions, so four
     # struct definitions cannot crowd out the function the task is about.
     for _, first, last in sorted(found):
-        if not any(a <= first <= b for a, b in spans):
+        # A class and the method inside it overlap; the more direct one (sorted first) is enough.
+        if not any(first <= b and a <= last for a, b in spans):
             spans.append((first, last))
         if len(spans) >= limit:
             break
@@ -255,6 +297,7 @@ def context_pack(task, wd, limit=20_000, also="", git_run=None):
     # run, and what else is in the directory — so a long file cannot crowd them out.
     reserve = min(2_500, limit // 4)
     wanted = wanted_names(text)
+    named_used = 0
 
     def add(header, body, ceiling=None):
         nonlocal used
@@ -272,6 +315,7 @@ def context_pack(task, wd, limit=20_000, also="", git_run=None):
         return True
 
     def show(rel, max_lines=400, head=None):
+        nonlocal named_used
         f = wd / rel
         if not f.is_file():
             return
@@ -294,8 +338,14 @@ def context_pack(task, wd, limit=20_000, also="", git_run=None):
             add(f"--- {rel} ({len(lines)} lines; definitions only, read_file for the rest) ---",
                 outline(body, rel), ceiling)
             for first, last in named_definitions(body, rel, wanted):
-                add(f"--- {rel} lines {first}-{last} (in full: the task names it) ---",
-                    numbered("\n".join(lines[first - 1:last]), first), ceiling)
+                # A game's `update` or `draw` is named by half the tasks written for it and can run
+                # to hundreds of lines, in every file. Whole definitions share a third of the pack,
+                # so they can never crowd out the files themselves or the tests.
+                chunk = numbered("\n".join(lines[first - 1:last]), first)
+                if named_used + len(chunk) > limit // 3:
+                    break
+                if add(f"--- {rel} lines {first}-{last} (in full: the task names it) ---", chunk, ceiling):
+                    named_used += len(chunk)
 
     paths = named_paths(task, also)
     seen = set()

@@ -12,7 +12,12 @@ from collections.abc import Mapping
 from pathlib import Path
 
 ASSERT_CALL = re.compile(
-    r"\b(assert\w*(?:\.\w+)*|expect|require|should\w*|t\.(?:Error|Fatal)f?)\b")
+    r"\b(assert\w*(?:\.\w+)*|expect|require|should\w*|t\.(?:Error|Fatal)f?|"
+    # Game test frameworks: NUnit/xUnit/MSTest (Unity), GoogleTest and Catch2 (C++), Unreal's
+    # automation tests. A removed `Assert.AreEqual` was counted as nothing, so a task could delete
+    # a Unity test's checks without the guard seeing it.
+    r"Assert(?:\.\w+)+|Debug\.Assert|ASSERT_\w+|EXPECT_\w+|(?:CHECK|REQUIRE)(?:_\w+)?(?=\s*\()|"
+    r"Test(?:Equal|NotEqual|True|False|Null|NotNull|Valid|Invalid)\w*(?=\s*\())\b")
 # Directory names too common to identify anything: "games" is not what "games/reversi" means.
 GENERIC_DIR = frozenset({"", ".", "/", "src", "lib", "app", "test", "tests", "spec", "specs",
                          "games", "site", "docs", "scripts", "static", "public", "assets"})

@@ -195,3 +195,49 @@ class AllowTestChangesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def removal(path, removed, added=()):
+    """A diff that takes `removed` lines out of `path` and puts `added` in their place."""
+    body = "".join(f"-{l}\n" for l in removed) + "".join(f"+{l}\n" for l in added)
+    return (f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,{len(removed) + 1} "
+            f"+1,{len(added) + 1} @@\n context\n{body}")
+
+
+class GameTestFrameworksTests(unittest.TestCase):
+    """The guard only knew lowercase `assert…`, so a Unity or C++ test could lose every check it
+    had and the guard saw nothing. These are the assertions of the engines a game is written in."""
+
+    CASES = {
+        "Assets/Tests/PlayerTests.cs": ["        Assert.AreEqual(7f, player.JumpForce);"],
+        "Assets/Tests/PlayerTests.cs ": ["        Assert.That(player.Grounded, Is.True);"],
+        "tests/player_test.cpp": ["    EXPECT_EQ(p.hp(), 100);"],
+        "tests/test_stamina.cpp": ["    ASSERT_TRUE(roll.allowed());"],
+        "tests/catch_player.cpp": ["    REQUIRE(p.stamina() == 100);"],
+        "tests/player.test.cpp": ["    CHECK(p.alive());"],
+        "Source/Tests/PlayerTest.cpp": ["    TestEqual(TEXT(\"Hp\"), Player->Hp, 100);"],
+        "test/test_player.gd": ["    assert_eq(player.speed, 200)"],
+        "spec/player_spec.lua": ["    assert.are.equal(7, player.jump)"],
+        "player_test.go": ["    t.Errorf(\"jump = %d\", got)"],
+        "core/tests/stamina.rs": ["    assert_eq!(p.stamina(), 100);"],
+    }
+
+    def test_removing_the_only_check_in_a_test_counts_in_every_engines_dialect(self):
+        for path, lines in self.CASES.items():
+            self.assertEqual(swarmd.weakened_tests(removal(path.strip(), lines)), 1, path)
+
+    def test_editing_the_expected_value_is_not_weakening(self):
+        edited = removal("Assets/Tests/PlayerTests.cs", ["        Assert.AreEqual(5f, player.JumpForce);"],
+                         ["        Assert.AreEqual(7f, player.JumpForce);"])
+        self.assertEqual(swarmd.weakened_tests(edited), 0)
+        self.assertEqual(swarmd.weakened_tests(removal(
+            "tests/player_test.cpp", ["    EXPECT_EQ(p.hp(), 90);"], ["    EXPECT_EQ(p.hp(), 100);"])), 0)
+
+    def test_a_human_who_allowed_it_may_remove_them(self):
+        self.assertEqual(swarmd.weakened_tests(removal(
+            "Assets/Tests/PlayerTests.cs", ["        Assert.AreEqual(7f, x);"]), allow_test_changes=True), 0)
+
+    def test_the_same_words_in_game_code_are_not_tests(self):
+        """CHECK and REQUIRE are everywhere in engine code; only test files are held to this."""
+        self.assertEqual(swarmd.weakened_tests(removal(
+            "Source/Player.cpp", ["    CHECK(ptr != nullptr);", "    Debug.Assert(hp > 0);"])), 0)

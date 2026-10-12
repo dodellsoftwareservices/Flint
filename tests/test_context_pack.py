@@ -272,3 +272,86 @@ class NamedPathsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GameLanguageTests(ContextPackTests.__bases__[0]):
+    """The outline and the files named in a task for the languages a game is written in.
+
+    On SkyRing a Rust file outlined to its `let` lines and two attempts died searching for a
+    function nobody could see. A C# class outlined to an empty string and no .cs, .gd or .lua
+    file was pulled in from a task's words at all: the same failure, waiting for the next project.
+    """
+
+    def setUp(self):
+        import tempfile
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.wd = Path(d.name)
+        self.git = lambda *a: subprocess.run(["git", "-C", str(self.wd), *a], check=True, capture_output=True)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "t@e.invalid")
+        self.git("config", "user.name", "T")
+
+    def write(self, rel, text):
+        p = self.wd / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+
+    def pack(self, title, detail="", acceptance=("it works",), **kw):
+        return swarmd.context_pack({"id": "t", "title": title, "detail": detail,
+                                    "acceptance": list(acceptance)}, self.wd, **kw)
+
+    def long(self, head, tail="", n=500):
+        return head + "    // filler\n" * n + tail
+
+    def test_a_unity_script_is_found_by_name_and_outlined_by_its_members(self):
+        self.write("Assets/Scripts/PlayerController.cs", self.long(
+            "public class PlayerController : MonoBehaviour {\n    public float jumpForce = 5f;\n"
+            "    void Update() {\n        Jump();\n    }\n",
+            "    private void Jump() {\n        rb.AddForce(Vector3.up * jumpForce);\n    }\n}\n"))
+        pack = self.pack("Raise the jump", "In Assets/Scripts/PlayerController.cs make Jump() use 7f.")
+        self.assertIn("--- Assets/Scripts/PlayerController.cs (", pack)
+        self.assertIn("public class PlayerController : MonoBehaviour {", pack)
+        self.assertIn("void Update() {", pack)
+        self.assertIn("private void Jump() {", pack)
+        self.assertIn("(in full: the task names it)", pack)           # Jump() came whole
+        self.assertIn("rb.AddForce(Vector3.up * jumpForce);", pack)
+        self.assertNotIn("// filler", pack)
+
+    def test_a_godot_script_a_lua_module_a_go_file_and_a_java_class_are_outlined_too(self):
+        cases = {
+            "scripts/player.gd": (self.long("extends CharacterBody2D\nsignal died\nfunc jump():\n    velocity.y = -400\n",
+                                            "func _physics_process(delta):\n    move_and_slide()\n"), ["func jump():", "signal died", "func _physics_process(delta):"]),
+            "src/combo.lua": (self.long("local M = {}\nfunction M.update(dt)\n  x = dt\nend\n", "local function clamp(v)\n  return v\nend\n"), ["function M.update(dt)", "local function clamp(v)"]),
+            "game/player.go": (self.long("package game\ntype Player struct {\n}\nfunc (p *Player) Jump(power int) error {\n    return nil\n}\n"), ["type Player struct {", "func (p *Player) Jump(power int) error {"]),
+            "src/Inventory.java": (self.long("public class Inventory {\n    public Inventory(int n) { }\n    public void add(Item it) {\n    }\n"), ["public class Inventory {", "public Inventory(int n) { }", "public void add(Item it) {"]),
+        }
+        for rel, (body, wanted) in cases.items():
+            self.write(rel, body)
+            pack = self.pack(f"Fix {rel}", f"The bug is in {rel}.")
+            for line in wanted:
+                self.assertIn(line, pack, rel)
+
+    def test_the_function_a_task_names_comes_whole_in_languages_without_braces(self):
+        self.write("src/combo.lua", self.long(
+            "local M = {}\nfunction M.update(dt)\n  if dt > 0 then\n    x = f(dt)\n  end\nend\n",
+            "local function clamp(v)\n  return v\nend\n"))
+        pack = self.pack("Cap the combo", "In src/combo.lua, M.update(dt) must clamp.")
+        self.assertIn("    x = f(dt)", pack)
+        self.assertNotIn("local function clamp", pack.split("(in full")[1], "update ends where its own `end` does")
+        self.write("scripts/p.gd", self.long("extends Node\nfunc a():\n    pass\nfunc jump():\n    if true:\n        v = 1\n    return 1\n", "func b():\n    pass\n"))
+        pack = self.pack("Fix jump", "In scripts/p.gd, jump() is wrong.")
+        self.assertIn("        v = 1", pack)
+        self.assertNotIn("func b():\n    pass", pack.split("(in full")[1])
+
+    def test_a_common_name_cannot_flood_the_prompt(self):
+        """`update` is in nearly every game file and runs to hundreds of lines. Whole functions share
+        a third of the pack, so the files and tests the task needs are never pushed out."""
+        for i in range(6):
+            self.write(f"src/system{i}.js", "function update(dt) {\n" + "  step();\n" * 70 + "}\n" + "  // pad\n" * 600)
+        self.write("tests/test_all.py", "def test_all():\n    pass\n")
+        paths = " ".join(f"src/system{i}.js" for i in range(6))
+        pack = self.pack("Fix update() everywhere", f"In {paths}, update() is wrong. Run tests/test_all.py.")
+        self.assertLess(len(pack), 20_000)
+        self.assertLessEqual(pack.count("(in full: the task names it)"), 4)
+        self.assertIn("tests/test_all.py", pack)
