@@ -1,0 +1,62 @@
+{
+ "benchmark": "skyring",
+ "wave": "2",
+ "repo": "/Users/devonodell/Desktop/internetmoney/video-games/skyRing",
+ "base_commit": "68fdb53",
+ "_comment": "Wave 2 (2026-10-12): two test-only packets for the melee slice's core rules, written to the packet checklist: each names one new file, has an acceptance line that fails on the base commit (the file does not exist), a non-empty allowed_paths, and cargo as its verification command. The stamina packets of wave 1/1b are superseded: stamina authority landed by hand as ABI revision 3 (510323b).",
+ "protected_paths": [
+  "tools/verify.py",
+  "tools/swarm_sandbox.py",
+  "verification/",
+  "swarm/",
+  "AGENTS.md",
+  "docs/Charter.md",
+  ".github/"
+ ],
+ "verify_required_for": [
+  "core/",
+  "plugin/"
+ ],
+ "tasks": [
+  {
+   "ref": "incoming-hit-classification",
+   "backlog": "incoming-defense-stamina",
+   "kind": "test",
+   "priority": 2,
+   "title": "Pin how ErCombat::receive_hit classifies incoming hits",
+   "detail": "Add the NEW Rust integration test file core/tests/hit_arbitration.rs with one test per ErHitResult outcome that ErCombat::receive_hit(from, low, hurt) can return (core/src/ffi.rs; the decision is made in Player::receive_hit in core/src/sim/player.rs). Drive the player into each state with update() at dt = 1.0/60.0, one tick per call, using scripted ErInput and a default ErWorld (stamina_max 0, so the core keeps its internal pool), the way core/tests/host_stamina.rs and core/tests/camera_heading.rs do. Use an attacker straight ahead: from = ErVec3 { x: 0.0, y: 150.0, z: 0.0 } (Skyrim axes; the player starts facing +Y). Tests, with these exact names: (1) hit_when_idle: idle, struck from the front, returns Hit. (2) dodged_during_iframes: tap dodge with the stick held forward (move_y 1.0, dodge pressed then released) until ErOutput.invincible == 1, assert that, then receive_hit returns Dodged. (3) blocked_while_guarding: hold guard (guard.pressed once, guard.held after) until ErOutput.guarding == 1, then receive_hit returns Blocked. (4) guard_breaks_under_pressure: with the guard up, repeat receive_hit (updating one tick between hits) until the result is GuardBroken, and assert it happens within 30 hits and that the hit before it was Blocked. (5) low_hit_while_jumping: jump (jump pressed, then held) until ErOutput.airborne == 1, then receive_hit with low = true; read Player::receive_hit first: if a low hit can return Jumped, assert Jumped, otherwise assert the actual result and say why in a comment. Assert the exact ErHitResult variant in every test. Do NOT change any library code or any other file; if a test exposes what looks like a defect in the core, keep the test asserting the observed result, add a comment starting 'DEFECT?' describing it, and stop.",
+   "acceptance": [
+    "core/tests/hit_arbitration.rs exists and `cd core && cargo test --test hit_arbitration` runs the five named tests (hit_when_idle, dodged_during_iframes, blocked_while_guarding, guard_breaks_under_pressure, low_hit_while_jumping) and they pass",
+    "Each test asserts the exact ErHitResult variant returned by receive_hit",
+    "dodged_during_iframes asserts ErOutput.invincible == 1 before calling receive_hit, and blocked_while_guarding asserts ErOutput.guarding == 1",
+    "git diff --name-only against the base commit lists only core/tests/hit_arbitration.rs"
+   ],
+   "allowed_paths": [
+    "core/tests/hit_arbitration.rs"
+   ],
+   "verification_commands": [
+    "cd core && cargo test --test hit_arbitration"
+   ]
+  },
+  {
+   "ref": "hit-stop-once-per-swing",
+   "backlog": "hit-stop-runtime-log",
+   "kind": "test",
+   "priority": 2,
+   "title": "Pin the hit-stop rules: one freeze per swing, none without a live hit",
+   "detail": "Add the NEW Rust integration test file core/tests/hit_stop.rs. Background (read core/src/ffi.rs `ErCombat::confirm_hit` and core/src/sim/player.rs `active_hit` and the `hit_stop` handling in `Player::step`): confirm_hit marks the live swing as having connected (so ErOutput.hit_live drops to 0 for the rest of that swing) and starts a freeze of hit.stop * HIT_STOP_SCALE seconds during which the action's frame does not advance but inputs are still heard. ErOutput.hit_stop reports that duration while the swing is live. Use a fresh ErCombat, a default ErWorld, update() at dt = 1.0/60.0 one tick per call, and a light attack (light.pressed on one tick, then light.released). Tests, with these exact names: (1) confirm_starts_a_freeze: advance until ErOutput.hit_live == 1 and ErOutput.hit_stop > 0, remember action_frame, call confirm_hit(), then for ceil(hit_stop / (1/60)) updates assert action_frame is unchanged, and on the update after the freeze assert it has advanced. (2) a_swing_connects_once: after confirm_hit, ErOutput.hit_live is 0 on the next update and stays 0 for the rest of that swing's action (the same ErOutput.action_serial). (3) a_second_confirm_does_not_extend_the_freeze: run the scenario of (1) twice, once calling confirm_hit() once and once calling it twice back to back, and assert the number of frozen updates is identical. (4) confirm_without_a_live_hit_changes_nothing: with the player idle, confirm_hit() followed by an update leaves action_frame, ErOutput.hit_live and ErOutput.hit_stop at their idle values and does not freeze a light attack started afterwards (count its frames to the same live window as a fresh ErCombat). Assert exact values, not ranges, where the rules give exact values. Do NOT change any library code or any other file; if a test exposes what looks like a defect, keep it asserting the observed result with a comment starting 'DEFECT?', and stop.",
+   "acceptance": [
+    "core/tests/hit_stop.rs exists and `cd core && cargo test --test hit_stop` runs the four named tests (confirm_starts_a_freeze, a_swing_connects_once, a_second_confirm_does_not_extend_the_freeze, confirm_without_a_live_hit_changes_nothing) and they pass",
+    "confirm_starts_a_freeze asserts action_frame is unchanged for every frozen update and advances on the update after the freeze",
+    "a_second_confirm_does_not_extend_the_freeze compares the frozen-update count of one confirm_hit against two",
+    "git diff --name-only against the base commit lists only core/tests/hit_stop.rs"
+   ],
+   "allowed_paths": [
+    "core/tests/hit_stop.rs"
+   ],
+   "verification_commands": [
+    "cd core && cargo test --test hit_stop"
+   ]
+  }
+ ]
+}

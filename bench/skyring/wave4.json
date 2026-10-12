@@ -1,0 +1,42 @@
+{
+ "benchmark": "skyring",
+ "repo": "/Users/devonodell/Desktop/internetmoney/video-games/skyRing",
+ "protected_paths": [
+  "tools/verify.py",
+  "tools/swarm_sandbox.py",
+  "verification/",
+  "swarm/",
+  "AGENTS.md",
+  "docs/Charter.md",
+  ".github/"
+ ],
+ "verify_required_for": [
+  "core/",
+  "plugin/"
+ ],
+ "wave": "4",
+ "base_commit": "c296f77",
+ "_comment": "Re-queues the receive_hit packet, which the decomposer split into scope-less children after two model attempts failed on `use core::...` and a private enum. Same acceptance, plus the Rust checklist.",
+ "tasks": [
+  {
+   "ref": "incoming-hit-classification-v2",
+   "backlog": "incoming-defense-stamina",
+   "kind": "test",
+   "priority": 2,
+   "title": "Pin how ErCombat::receive_hit classifies incoming hits (checklist edition)",
+   "detail": "RUST TEST CHECKLIST (read first, it fixes the failures earlier attempts hit). (1) The library crate is named `er_combat_core`: in a file under core/tests/ write `use er_combat_core::ffi::{...};`, `use er_combat_core::effects::{...};` and so on. NEVER write `core::...` (that is Rust's own standard library, so every item will be reported as not found). Most items under er_combat_core::sim are private (for example `HurtLevel`): use only public items, the ones core/tests/host_stamina.rs, core/tests/magic_world.rs and core/tests/camera_heading.rs import. (2) Copy the shape of core/tests/host_stamina.rs: `const DT: f32 = 1.0 / 60.0;`, small helper functions, one #[test] per behaviour. (3) cargo is NOT on the default PATH. Run exactly: `cd core && PATH=$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH cargo test --test NAME`. Never report that cargo is unavailable; use that command and iterate until the named tests compile and pass before you finish. (4) Do not call tests 'passing' unless that command printed `test result: ok`. Add the NEW Rust integration test file core/tests/hit_arbitration.rs with one test per ErHitResult outcome that ErCombat::receive_hit(from, low, hurt) can return (core/src/ffi.rs; the decision is made in Player::receive_hit in core/src/sim/player.rs). Drive the player into each state with update() at dt = 1.0/60.0, one tick per call, using scripted ErInput and a default ErWorld (stamina_max 0, so the core keeps its internal pool), the way core/tests/host_stamina.rs and core/tests/camera_heading.rs do. Use an attacker straight ahead: from = ErVec3 { x: 0.0, y: 150.0, z: 0.0 } (Skyrim axes; the player starts facing +Y). Tests, with these exact names: (1) hit_when_idle: idle, struck from the front, returns Hit. (2) dodged_during_iframes: tap dodge with the stick held forward (move_y 1.0, dodge pressed then released) until ErOutput.invincible == 1, assert that, then receive_hit returns Dodged. (3) blocked_while_guarding: hold guard (guard.pressed once, guard.held after) until ErOutput.guarding == 1, then receive_hit returns Blocked. (4) guard_breaks_under_pressure: with the guard up, repeat receive_hit (updating one tick between hits) until the result is GuardBroken, and assert it happens within 30 hits and that the hit before it was Blocked. (5) low_hit_while_jumping: jump (jump pressed, then held) until ErOutput.airborne == 1, then receive_hit with low = true; read Player::receive_hit first: if a low hit can return Jumped, assert Jumped, otherwise assert the actual result and say why in a comment. Assert the exact ErHitResult variant in every test. Do NOT change any library code or any other file; if a test exposes what looks like a defect in the core, keep the test asserting the observed result, add a comment starting 'DEFECT?' describing it, and stop.",
+   "acceptance": [
+    "core/tests/hit_arbitration.rs exists and `cd core && cargo test --test hit_arbitration` runs the five named tests (hit_when_idle, dodged_during_iframes, blocked_while_guarding, guard_breaks_under_pressure, low_hit_while_jumping) and they pass",
+    "Each test asserts the exact ErHitResult variant returned by receive_hit",
+    "dodged_during_iframes asserts ErOutput.invincible == 1 before calling receive_hit, and blocked_while_guarding asserts ErOutput.guarding == 1",
+    "git diff --name-only against the base commit lists only core/tests/hit_arbitration.rs"
+   ],
+   "allowed_paths": [
+    "core/tests/hit_arbitration.rs"
+   ],
+   "verification_commands": [
+    "cd core && cargo test --test hit_arbitration"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,63 @@
+{
+ "benchmark": "skyring",
+ "repo": "/Users/devonodell/Desktop/internetmoney/video-games/skyRing",
+ "protected_paths": [
+  "tools/verify.py",
+  "tools/swarm_sandbox.py",
+  "verification/",
+  "swarm/",
+  "AGENTS.md",
+  "docs/Charter.md",
+  ".github/"
+ ],
+ "verify_required_for": [
+  "core/",
+  "plugin/"
+ ],
+ "wave": "3b",
+ "amends": "3",
+ "base_commit": "c296f77",
+ "_comment": "Amends queued test-only packets with an explicit Rust checklist after the 2026-10-12 attempts failed on `use core::...`, a private enum, and a missing PATH.",
+ "tasks": [
+  {
+   "ref": "modifier-stacking-matrix",
+   "backlog": "effects-runtime",
+   "kind": "test",
+   "priority": 2,
+   "title": "Pin the modifier stacking rules and evaluation order",
+   "detail": "RUST TEST CHECKLIST (read first, it fixes the failures earlier attempts hit). (1) The library crate is named `er_combat_core`: in a file under core/tests/ write `use er_combat_core::ffi::{...};`, `use er_combat_core::effects::{...};` and so on. NEVER write `core::...` (that is Rust's own standard library, so every item will be reported as not found). Most items under er_combat_core::sim are private (for example `HurtLevel`): use only public items, the ones core/tests/host_stamina.rs, core/tests/magic_world.rs and core/tests/camera_heading.rs import. (2) Copy the shape of core/tests/host_stamina.rs: `const DT: f32 = 1.0 / 60.0;`, small helper functions, one #[test] per behaviour. (3) cargo is NOT on the default PATH. Run exactly: `cd core && PATH=$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH cargo test --test NAME`. Never report that cargo is unavailable; use that command and iterate until the named tests compile and pass before you finish. (4) Do not call tests 'passing' unless that command printed `test result: ok`. Add the NEW Rust integration test file core/tests/modifier_stacking.rs for er_combat_core::effects::{ModifierSet, Modifier, ModifiedStat, ModifierOperation, StackRule}. Read core/src/effects.rs `ModifierSet::apply`, `tick` and `evaluate` first; they are the specification. Build Modifier values with all fields set (source, group, stat, operation, magnitude, remaining_seconds, priority, stack_rule). Tests, with these exact names: (1) replace_discards_its_group: two Replace modifiers with the same group, stat and operation leave len() == 1 holding the second; a different group, stat or operation coexists (len() grows). (2) refresh_keeps_magnitude_and_extends_duration: Refresh (Multiply 1.2, 5 s) then Refresh (Multiply 1.5, 8 s) in the same group leaves len() == 1 and evaluate(stat, 100.0) == 120.0 (magnitude kept); after tick(6.0) it is still active, after a further tick(2.5) it is gone; a later Refresh with a SHORTER duration does not shorten it. (3) strongest_keeps_the_strongest: Strongest (Multiply 1.2) then Strongest (Multiply 1.1) keeps 1.2 (evaluate == 120.0) but extends the duration to the longer of the two; then Strongest (Multiply 1.4) replaces it (evaluate == 140.0). (4) by_source_is_per_source: BySource modifiers from sources 1 and 2 in one group coexist (len() == 2, Multiply 1.1 and 1.2 evaluate to 100.0 * 1.1 * 1.2 within 1e-4); re-applying from source 1 replaces only source 1's. (5) evaluation_order: base 100.0 with one Add +10 and one Multiply 1.5 evaluates to 165.0; with an Override present, the Override value alone is returned; of two Overrides the higher priority wins, and at equal priority the LOWER group id wins. (6) expiry_and_invalid_input: tick removes a modifier whose remaining_seconds reaches exactly 0; apply returns false and changes nothing for a NaN or infinite magnitude, remaining_seconds <= 0, or a negative Multiply magnitude; tick(0.0), tick(-1.0) and tick(f32::NAN) change nothing; evaluate with a non-finite base returns that base unchanged. Assert exact values where the code gives exact values, tolerance 1e-4 elsewhere. Do NOT change any library code or any other file; if a test exposes what looks like a defect in the core, keep the test asserting the observed result, add a comment starting 'DEFECT?' describing it, and stop.",
+   "acceptance": [
+    "core/tests/modifier_stacking.rs exists and `cd core && cargo test --test modifier_stacking` runs the six named tests (replace_discards_its_group, refresh_keeps_magnitude_and_extends_duration, strongest_keeps_the_strongest, by_source_is_per_source, evaluation_order, expiry_and_invalid_input) and they pass",
+    "Each StackRule (Replace, Refresh, Strongest, BySource) is exercised by at least one assertion on len() and one on evaluate()",
+    "evaluation_order asserts the 165.0 result and the Override priority and tie-break rules",
+    "git diff --name-only against the base commit lists only core/tests/modifier_stacking.rs"
+   ],
+   "allowed_paths": [
+    "core/tests/modifier_stacking.rs"
+   ],
+   "verification_commands": [
+    "cd core && cargo test --test modifier_stacking"
+   ]
+  },
+  {
+   "ref": "status-meter-rules",
+   "backlog": "effects-runtime",
+   "kind": "test",
+   "priority": 2,
+   "title": "Pin the status meter: buildup, proc, lockout, immunity and decay",
+   "detail": "RUST TEST CHECKLIST (read first, it fixes the failures earlier attempts hit). (1) The library crate is named `er_combat_core`: in a file under core/tests/ write `use er_combat_core::ffi::{...};`, `use er_combat_core::effects::{...};` and so on. NEVER write `core::...` (that is Rust's own standard library, so every item will be reported as not found). Most items under er_combat_core::sim are private (for example `HurtLevel`): use only public items, the ones core/tests/host_stamina.rs, core/tests/magic_world.rs and core/tests/camera_heading.rs import. (2) Copy the shape of core/tests/host_stamina.rs: `const DT: f32 = 1.0 / 60.0;`, small helper functions, one #[test] per behaviour. (3) cargo is NOT on the default PATH. Run exactly: `cd core && PATH=$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH cargo test --test NAME`. Never report that cargo is unavailable; use that command and iterate until the named tests compile and pass before you finish. (4) Do not call tests 'passing' unless that command printed `test result: ok`. Add the NEW Rust integration test file core/tests/status_meter.rs for er_combat_core::effects::{StatusSet, StatusKind, StatusDefinition, BuildupResult, StatusProc, STATUS_COUNT}. Read core/src/effects.rs `StatusSet::apply` and `StatusSet::tick` first; they are the specification. Use StatusDefinition { threshold: 100.0, decay_delay_seconds: 2.0, decay_per_second: 10.0, proc_lockout_seconds: 5.0 } for every status unless a test says otherwise, and `[def; STATUS_COUNT]` for tick. Tests, with these exact names: (1) buildup_accumulates_then_procs_and_resets: apply(Frostbite, 40.0, 1.0, def, 7) returns Accumulated { current: 40.0, threshold: 100.0 }; a second 40.0 gives current 80.0; a third 30.0 returns Proc(StatusProc { kind: Frostbite, source: 7 }) and afterwards meter(Frostbite).buildup() == 0.0 and lockout_remaining() == 5.0. (2) lockout_ignores_buildup_until_it_expires: during the lockout apply returns Ignored; tick(5.0) clears it; the next apply accumulates again. (3) received_multiplier_scales_and_zero_is_immune: a multiplier of 2.0 doubles the gain (40.0 -> current 80.0); 0.0, a negative value and NaN return Ignored and leave the meter at 0.0. (4) decay_waits_for_the_delay_then_drains: after 50.0 of buildup, tick(1.0) and a further tick(1.0) leave buildup() == 50.0 (the 2 s delay), a further tick(1.0) gives 40.0, and tick(10.0) gives exactly 0.0 (never negative). (5) decay_does_not_depend_on_step_size: ticking 6.0 s as one step and as 600 steps of 0.01 leave the same buildup within 1e-3. (6) statuses_are_independent: Frostbite buildup leaves the Bleed and Poison meters at 0.0, and a Frostbite proc does not lock out Bleed. (7) invalid_input_is_ignored: raw_buildup <= 0, NaN or infinite; a definition with threshold 0.0 or NaN; tick(0.0), tick(-1.0) and tick(f32::NAN) all leave every meter unchanged. Assert exact values where the code gives exact values, tolerance 1e-3 elsewhere. Do NOT change any library code or any other file; if a test exposes what looks like a defect in the core, keep the test asserting the observed result, add a comment starting 'DEFECT?' describing it, and stop.",
+   "acceptance": [
+    "core/tests/status_meter.rs exists and `cd core && cargo test --test status_meter` runs the seven named tests (buildup_accumulates_then_procs_and_resets, lockout_ignores_buildup_until_it_expires, received_multiplier_scales_and_zero_is_immune, decay_waits_for_the_delay_then_drains, decay_does_not_depend_on_step_size, statuses_are_independent, invalid_input_is_ignored) and they pass",
+    "buildup_accumulates_then_procs_and_resets asserts the exact Accumulated and Proc values, the reset to 0.0 and the 5.0 s lockout",
+    "decay_waits_for_the_delay_then_drains asserts 50.0, 50.0, 40.0 and 0.0 at the four steps",
+    "git diff --name-only against the base commit lists only core/tests/status_meter.rs"
+   ],
+   "allowed_paths": [
+    "core/tests/status_meter.rs"
+   ],
+   "verification_commands": [
+    "cd core && cargo test --test status_meter"
+   ]
+  }
+ ]
+}

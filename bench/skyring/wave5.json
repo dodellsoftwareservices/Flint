@@ -1,0 +1,42 @@
+{
+ "benchmark": "skyring",
+ "repo": "/Users/devonodell/Desktop/internetmoney/video-games/skyRing",
+ "protected_paths": [
+  "tools/verify.py",
+  "tools/swarm_sandbox.py",
+  "verification/",
+  "swarm/",
+  "AGENTS.md",
+  "docs/Charter.md",
+  ".github/"
+ ],
+ "verify_required_for": [
+  "core/",
+  "plugin/"
+ ],
+ "wave": "5",
+ "base_commit": "c296f77",
+ "_comment": "Ready to queue after the free-request budget resets (20:00 EDT 2026-10-12). Replaces the hit-stop packet, which the decomposer split twice. Not queued yet.",
+ "tasks": [
+  {
+   "ref": "hit-stop-once-per-swing-v2",
+   "backlog": "hit-stop-runtime-log",
+   "kind": "test",
+   "priority": 1,
+   "title": "Pin the hit-stop rules: one freeze per swing, none without a live hit (checklist edition)",
+   "detail": "RUST TEST CHECKLIST (read first, it fixes the failures earlier attempts hit). (1) The library crate is named `er_combat_core`: in a file under core/tests/ write `use er_combat_core::ffi::{...};`, `use er_combat_core::effects::{...};` and so on. NEVER write `core::...` (that is Rust's own standard library, so every item will be reported as not found). Most items under er_combat_core::sim are private (for example `HurtLevel`): use only public items, the ones core/tests/host_stamina.rs, core/tests/magic_world.rs and core/tests/camera_heading.rs import. (2) Copy the shape of core/tests/host_stamina.rs: `const DT: f32 = 1.0 / 60.0;`, small helper functions, one #[test] per behaviour. (3) cargo is NOT on the default PATH. Run exactly: `cd core && PATH=$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH cargo test --test NAME`. Never report that cargo is unavailable; use that command and iterate until the named tests compile and pass before you finish. (4) Do not call tests 'passing' unless that command printed `test result: ok`. Add the NEW Rust integration test file core/tests/hit_stop.rs. Background (read core/src/ffi.rs `ErCombat::confirm_hit` and core/src/sim/player.rs `active_hit` and the `hit_stop` handling in `Player::step`): confirm_hit marks the live swing as having connected (so ErOutput.hit_live drops to 0 for the rest of that swing) and starts a freeze of hit.stop * HIT_STOP_SCALE seconds during which the action's frame does not advance but inputs are still heard. ErOutput.hit_stop reports that duration while the swing is live. Use a fresh ErCombat, a default ErWorld, update() at dt = 1.0/60.0 one tick per call, and a light attack (light.pressed on one tick, then light.released). Tests, with these exact names: (1) confirm_starts_a_freeze: advance until ErOutput.hit_live == 1 and ErOutput.hit_stop > 0, remember action_frame, call confirm_hit(), then for ceil(hit_stop / (1/60)) updates assert action_frame is unchanged, and on the update after the freeze assert it has advanced. (2) a_swing_connects_once: after confirm_hit, ErOutput.hit_live is 0 on the next update and stays 0 for the rest of that swing's action (the same ErOutput.action_serial). (3) a_second_confirm_does_not_extend_the_freeze: run the scenario of (1) twice, once calling confirm_hit() once and once calling it twice back to back, and assert the number of frozen updates is identical. (4) confirm_without_a_live_hit_changes_nothing: with the player idle, confirm_hit() followed by an update leaves action_frame, ErOutput.hit_live and ErOutput.hit_stop at their idle values and does not freeze a light attack started afterwards (count its frames to the same live window as a fresh ErCombat). Assert exact values, not ranges, where the rules give exact values. Do NOT change any library code or any other file; if a test exposes what looks like a defect, keep it asserting the observed result with a comment starting 'DEFECT?', and stop.",
+   "acceptance": [
+    "core/tests/hit_stop.rs exists and `cd core && cargo test --test hit_stop` runs the four named tests (confirm_starts_a_freeze, a_swing_connects_once, a_second_confirm_does_not_extend_the_freeze, confirm_without_a_live_hit_changes_nothing) and they pass",
+    "confirm_starts_a_freeze asserts action_frame is unchanged for every frozen update and advances on the update after the freeze",
+    "a_second_confirm_does_not_extend_the_freeze compares the frozen-update count of one confirm_hit against two",
+    "git diff --name-only against the base commit lists only core/tests/hit_stop.rs"
+   ],
+   "allowed_paths": [
+    "core/tests/hit_stop.rs"
+   ],
+   "verification_commands": [
+    "cd core && cargo test --test hit_stop"
+   ]
+  }
+ ]
+}

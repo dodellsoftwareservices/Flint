@@ -457,3 +457,46 @@ could not catch: `5929d8d` ("wire action validation into the bundle path") parse
 bundle would have been refused; its tests passed only because the fixture was rewritten to JSON. It was
 dropped in the merge (with the redundant `pytest_suite` gate and the duplicate discovery tests) and is now
 a lesson. Budget on restart: 458 of 600 free requests were already used today (reset 20:00 EDT).
+
+### First night-two run (2026-10-12 01:12), Rust test packets: what failed and what changed
+
+Evidence: `swarm/state/skyRing-988b86/attempts/*-20261012-*`.
+
+- **`use core::...` (F10).** Two models wrote `use core::{ErCombat, ...}`; `core` is Rust's standard
+  library, the crate is `er_combat_core`. The packets said "core/src/ffi.rs", which reads as a module path.
+- **Private items (F11).** One model reached for `HurtLevel`, which is not public (E0603).
+- **"cargo is not available" (F12).** One model gave up because the agent shell has no rustup toolchain
+  on PATH and it only found wasm binaries under `~/.cargo/bin`; it then wrote tests blind. The supervisor's
+  gate has the PATH (config `prov.env`), the agent shell does not.
+- **Decomposer made it worse (F13).** After two failed attempts the decomposer split a one-file test
+  packet into three children with no `allowed_paths`, one of them "Inspect repository structure".
+  `max_depth` is now 0 for this repository.
+- **Fixes applied:** a Rust checklist now opens the details of the four Rust packets (waves 2b, 3b, 4):
+  crate name, public API only, copy `core/tests/host_stamina.rs`, the full cargo command, "no pass claim
+  without `test result: ok`". A lesson says the same. `max_depth: 0`. The hit-stop packet could not be
+  amended while its attempt was running; amend it after.
+- **Lesson for packets:** for a language with a toolchain the agent shell lacks, put the exact command
+  with its PATH in the task detail, not only in `verification_commands`, which only the supervisor runs.
+
+### Small models write tests that cannot fail (F14), found on 2026-10-12 with a different agent
+
+Evidence: the `albatross` agent (GLM 5.3 flash, a paid model, outside the swarm) wrote nine
+deterministic property tests for the magic core and reported "all pass, no findings". Breaking the
+library on purpose (mutation testing, `scratchpad/tools/mutate_magic.py`: one-line bugs applied to a
+scratch copy) left **6 of 8 bugs undetected**: a dead actor being struck, duplicate resolutions, an
+unbounded release table, an unbounded damage multiplier, event ticks running backwards, a replay
+that ignores kills. The properties were not wrong; their random generators never built the situation
+(impacts were never aimed at a real release id, the table never held 64 releases, no case reached the
+cap), so they passed vacuously. The same agent's first job, the spell matrix, was good, and its design
+review found a real defect in the lead agent's code (passives stacking), so the pattern is
+"good at code, weak at proving its own tests bite".
+
+What this means for the swarm, whose accepted work is mostly tests:
+- A landed test packet has proved only that the code compiles and passes. Treat "landed" as
+  "unreviewed" for test files until a mutation check has failed on at least one deliberate bug.
+- Put the mutation requirement into the packet: name two or three one-line bugs, and make "the test
+  fails when this line is changed" an acceptance line. The model can check it itself.
+- Require coverage assertions in generated-input tests (counters for how many cases reached each
+  branch, with minimums), so a property cannot pass vacuously.
+- Flint could run a cheap mutation pass as a supervisor gate on `kind: test` packets (change one
+  operator in the code under test; the new test must fail). Not built.
