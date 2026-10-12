@@ -240,7 +240,12 @@ class ConfigWarningTests(unittest.TestCase):
     has to be said out loud at startup."""
 
     def cfg(self, **kw):
-        return {"repo": "/tmp/x", "test_cmd": "true", "models": ["a:free"], **kw}
+        # A clean tuned config states its guard settings (a per-repo file replaces config.json
+        # rather than inheriting it), so the fixture does too.
+        guards = {"allow_paid": False, "auto_plan": False, "idle_improvement": False,
+                  "follow_ups": False, "task_request_cap": 45, "run_request_cap": 300,
+                  "max_repairs": 2}
+        return {"repo": "/tmp/x", "test_cmd": "true", "models": ["a:free"], **guards, **kw}
 
     def test_an_unknown_key_is_named(self):
         out = swarmd.config_warnings(self.cfg(plan_cooldownn=600))

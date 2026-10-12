@@ -86,7 +86,7 @@ TASK_STAGES = frozenset({"tests_failed", "rejected", "weakened_tests", "out_of_s
 # A path, or a symbol, written plainly enough that an implementer could open it.
 NAMES_A_PATH = re.compile(
     r"[\w./-]+\.(?:py|js|mjs|cjs|ts|tsx|jsx|json|md|html|css|scss|sh|go|rs|java|rb|"
-    r"c|h|cc|cpp|hpp|yml|yaml|toml|sql|swift|kt)\b")
+    r"c|h|cc|cpp|hpp|yml|yaml|toml|sql|swift|kt|kts|cs|gd|gdshader|tscn|tres|lua|glsl|hlsl|wgsl|shader)\b")
 NAMES_A_SYMBOL = re.compile(r"\b(?:def|class|function|const|fn|func|struct|interface)\s+\w+"
                             r"|\b\w+\(\)|`[^`\n]{2,60}`")
 # Phrasing with no wrong answer. On its own this is not a defect — plenty of good tasks say
@@ -210,7 +210,9 @@ def first_failing_line(text):
 PROGRESS_LINE = re.compile(r"^(?:round \d+/\d+: |tool: |provider busy |step limit: )")
 # Lines that say what went wrong, wherever they are in a failure's text.
 SIGNAL_LINE = re.compile(r"\berror\b|\bfail(?:s|ed|ure)?\b|assert|panicked|evaluates to|"
-                         r"stopped after|^flint:|traceback|exception", re.I)
+                         r"stopped after|^flint:|traceback|exception|"
+                         # The words model exclusion and the retry delay look for in a note.
+                         r"time[sd]? ?out|timeout|rate-limited|\bbusy\b|unavailable|without editing|70%", re.I)
 
 
 def condense(text, limit=800):
@@ -251,4 +253,61 @@ def condense(text, limit=800):
     return out + ("\n…\n" + tail if news else "")
 
 
+# --------------------------------------------------------------------------- owner-only paths
+
+def _scope_overlap(a, b):
+    """Whether two scope entries (a file, or a directory ending in "/") cover a common path."""
+    return a == b or (a.endswith("/") and b.startswith(a)) or (b.endswith("/") and a.startswith(b))
+
+
+def protected_gap(task, c=None):
+    """Why this task may not touch files the owner keeps for themselves, or "" when it may.
+
+    `protected_paths` lists files that judge or steer the swarm (its own gate, the acceptance
+    contract, the backlog, the owner's rules). On 2026-10-11 a planner-invented task rewrote the
+    verification script and contract that decide whether its own work is accepted. A task may
+    name such a file only by saying so in `touches_protected`, which a person writes."""
+    c = c or {}
+    protected = [p for p in (c.get("protected_paths") or []) if isinstance(p, str) and p]
+    if not protected:
+        return ""
+    scope = [p for p in (task.get("allowed_paths") or []) if isinstance(p, str)]
+    cleared = set(task.get("touches_protected") or [])
+    hit = sorted(p for p in protected if p not in cleared and any(_scope_overlap(p, s) for s in scope))
+    if hit:
+        return ("allowed_paths reaches owner-only file(s) " + ", ".join(hit) + ": a task may change "
+                "them only if a person lists them in touches_protected")
+    return ""
+
+
+def scope_required_gap(task, c=None):
+    """Why a task with no `allowed_paths` is refused, or "" — only when `require_scope` is on.
+
+    The text "work only inside allowed_paths" is not enforced when the list is empty, so every
+    contract on 2026-10-11 ran with no scope at all."""
+    if not (c or {}).get("require_scope"):
+        return ""
+    if task.get("allowed_paths"):
+        return ""
+    return ("no allowed_paths: name the files or directories/ this task may change, so changes "
+            "outside them are rejected")
+
+
+def dirty_overlap_gap(task, c, dirty_paths):
+    """Why a task is held because the owner has uncommitted changes in its scope, or "".
+
+    The swarm builds on committed code. Work on a file the owner has changed but not committed
+    is written against a version that will not exist, and collides with the owner's edit on
+    merge. `dirty_paths` are the files whose working-tree content differs from `base_branch`, so
+    a base that already holds the owner's work does not hold anything back. Only when
+    `dirty_overlap_gate` is on, and only for tasks that declare a scope."""
+    if not (c or {}).get("dirty_overlap_gate"):
+        return ""
+    scope = [p for p in (task.get("allowed_paths") or []) if isinstance(p, str)]
+    clash = sorted({d for d in dirty_paths for s in scope if _scope_overlap(d, s)})
+    if clash:
+        shown = ", ".join(clash[:8]) + (f" and {len(clash) - 8} more" if len(clash) > 8 else "")
+        return ("uncommitted changes in this task's scope: " + shown + ". Commit or stash them "
+                "(or point base_branch at a branch that has them), then retry the task")
+    return ""
 

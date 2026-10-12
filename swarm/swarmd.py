@@ -289,28 +289,42 @@ def true_path(repo):
         os.close(fd)
 
 
+STATE_EVIDENCE = ("journal.jsonl", "done.jsonl", "queue.jsonl", "learn.json", "run.json")
+
+
+def _history(slug):
+    """How much a state directory has recorded, in bytes: 0 when there is none."""
+    total = 0
+    for name in STATE_EVIDENCE:
+        try:
+            total += (STATE_ROOT / slug / name).stat().st_size
+        except OSError:
+            pass
+    return total
+
+
 def repo_slug(repo):
     """The short, stable name a repository's state, logs, worktrees and config are filed under.
 
-    The name hashed the path as typed, so SkyRing and skyRing were two swarms with two
-    queues, two ledgers and two daemon locks on one directory. It is now the filesystem's
-    spelling, except that a swarm which already ran under another spelling of the same
-    directory (it has a journal) keeps its name, whichever spelling is typed."""
+    The name hashed the path as typed, so SkyRing and skyRing were two swarms with two queues,
+    two ledgers and two daemon locks on one directory. Now every spelling of a directory gets one
+    answer, whichever is typed: the spelling that already holds the most recorded work (a queue
+    with tasks in it counts, so does a journal), and the filesystem's own spelling when none
+    does or they tie. Two spellings that both hold work are left as they are, the larger one wins,
+    and nothing is merged or deleted."""
     true = true_path(repo)
-    typed = Path(repo).expanduser().resolve()
-    candidates = [true, typed]
+    names = {true.name}
     try:
-        for d in STATE_ROOT.iterdir():
-            name = d.name.rpartition("-")[0]
-            if name.casefold() == true.name.casefold() and name != true.name:
-                candidates.append(true.parent / name)
+        names |= {d.name.rpartition("-")[0] for d in STATE_ROOT.iterdir()
+                  if d.name.rpartition("-")[0].casefold() == true.name.casefold()}
     except OSError:
         pass
-    for path in dict.fromkeys(candidates):
-        slug = _slug(path)
-        if path != true and (STATE_ROOT / slug / "journal.jsonl").is_file():
-            return slug
-    return _slug(true)
+    slugs = {_slug(true.parent / n): n for n in names}
+    slugs.setdefault(_slug(true), true.name)
+    # Largest history first; on a tie the filesystem's own spelling, then the name, so the answer
+    # never depends on directory listing order.
+    best = max(slugs, key=lambda sl: (_history(sl), slugs[sl] == true.name, sl))
+    return best if _history(best) else _slug(true)
 
 
 def per_repo_config(repo):
@@ -354,7 +368,8 @@ RELOADABLE = frozenset({
     "max_queue", "max_depth", "inject_corpus", "allow_paid", "study", "tick", "max_diff",
     "validation_commands", "test_cmd", "keep_worktrees", "scope_gate", "idle_improvement", "auto_plan",
     "idle_improvement_cooldown", "max_review_formats", "task_request_cap", "run_request_cap",
-    "max_role_calls", "shutdown_on_quota_exhausted", "follow_ups"})
+    "max_role_calls", "shutdown_on_quota_exhausted", "follow_ups",
+    "protected_paths", "require_scope", "dirty_overlap_gate"})
 # Changing these under a running daemon would strand worktrees, state or threads.
 RESTART_ONLY = frozenset({"repo", "trunk", "workers", "sandbox_write", "base_branch", "python",
                           "goal_file", "roadmap_file"})
@@ -383,7 +398,7 @@ def watch_config(c, budget=None):
             return []
         _cfg_seen["mtime"] = mtime
         try:
-            fresh = without_nulls(json.loads(CONFIG.read_text()))
+            fresh = with_default_steps(without_nulls(json.loads(CONFIG.read_text())))
         except (OSError, ValueError) as e:
             log(f"config changed but could not be read; keeping the running settings: {e}")
             return []
@@ -453,7 +468,23 @@ def load_cfg(repo=None):
     if not CONFIG.exists() and EXAMPLE.is_file() and CONFIG.parent == EXAMPLE.parent:
         CONFIG.write_text(EXAMPLE.read_text())
         log(f"created {CONFIG} from {EXAMPLE.name}")
-    return without_nulls(json.loads(CONFIG.read_text())) if CONFIG.exists() else {}
+    return with_default_steps(without_nulls(json.loads(CONFIG.read_text()))) if CONFIG.exists() else {}
+
+
+# Rounds per role when a config does not say. Every worker reads `c["steps"][role]`, so a tuned
+# file without the block (or without one role) crashed each attempt with `KeyError: 'steps'`
+# before any model ran: five attempts across three tasks on 2026-10-11. These are the values
+# `config.example.json` ships.
+DEFAULT_STEPS = {"planner": 6, "architect": 0, "implementer": 10, "adversary": 5, "judge": 0,
+                 "decomposer": 5, "repair": 8}
+
+
+def with_default_steps(c):
+    """`c` with `steps` filled in per role from DEFAULT_STEPS; a role the file sets keeps its value."""
+    if not isinstance(c, dict):
+        return c
+    given = c.get("steps")
+    return dict(c, steps={**DEFAULT_STEPS, **(given if isinstance(given, dict) else {})})
 
 
 def without_nulls(c):
@@ -1456,9 +1487,15 @@ KNOWN_KEYS = frozenset({
     "scope_gate", "idle_improvement", "idle_improvement_cooldown", "max_review_formats",
     "task_request_cap", "run_request_cap", "max_role_calls",
     "keep_attempts", "execution_class", "auto_plan", "prov", "shutdown_on_quota_exhausted",
-    "follow_ups", "_comment"})
+    "follow_ups", "protected_paths", "require_scope", "dirty_overlap_gate", "_comment"})
 # Seconds a round of tool use really takes on these models, from the studio's own turns.
 SECONDS_PER_ROUND = 47
+
+
+# Settings a tuned per-repo file should state rather than inherit from the code, because the code
+# default is the permissive one. Used only to warn.
+GUARD_KEYS = ("allow_paid", "auto_plan", "idle_improvement", "follow_ups",
+              "task_request_cap", "run_request_cap", "max_repairs")
 
 
 def config_warnings(c):
@@ -1471,6 +1508,12 @@ def config_warnings(c):
     if c.get("_nulls"):
         out.append(f"setting(s) {', '.join(c['_nulls'])} are null — treated as unset, so each "
                    "uses its default; delete the key or give it a value")
+    if c.get("repo") and Path(str(c["repo"])).name != "__REPO__":
+        loose = [k for k in GUARD_KEYS if k not in c]
+        if loose:
+            out.append(f"guard setting(s) {', '.join(loose)} are not in this config, so each runs on "
+                       "its code default (self-planning, follow-ups and the request caps are on "
+                       "unless set); a per-repo file replaces config.json, it does not inherit it")
     unknown = sorted(k for k in c if k not in KNOWN_KEYS and not k.startswith("_"))
     if unknown:
         out.append(f"unknown setting(s) {', '.join(unknown)} — nothing reads these, so they "

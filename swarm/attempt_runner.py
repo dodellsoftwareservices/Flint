@@ -19,7 +19,8 @@ from metrics import ACTIVE_MODEL, REVIEWING, TESTING
 from pacing import effective_steps
 from prompts import (ARCHITECT, DECOMPOSER, FAST_IMPLEMENTER, IMPLEMENTER, JUDGE,
                      PRIORITIES, REPAIR)
-from task_rules import failure_class, goal_item_weight, goal_items, scope_gap
+from task_rules import (dirty_overlap_gap, failure_class, goal_item_weight, goal_items, protected_gap,
+                        scope_gap, scope_required_gap)
 from workflow import (Attempt, REVIEW, STRATEGIES, contract, failure_lines, failure_signature,
                       out_of_scope_check, parse_review, path_allowed, validate_scope)
 from context_builder import named_paths
@@ -248,6 +249,30 @@ class AttemptRunner:
         """`path:line` for each tracked line in the worktree containing `text` as written."""
         _, out = self.d.git(["grep", "-n", "-F", "-e", text], cwd=wd)
         return [":".join(l.split(":", 2)[:2]) for l in (out or "").splitlines() if ":" in l]
+
+    def owner_changes(self, c):
+        """Paths whose content in the owner's checkout differs from `base_branch`: files edited,
+        deleted or added there that the base does not hold byte for byte. Each candidate (what
+        `git diff` lists plus untracked files) is judged by content, because `git diff` also lists
+        a file that is untracked here but identical in the base. Empty when the base cannot be
+        read, so an unreadable repository never blocks work."""
+        d = self.d
+        repo, base = c["repo"], c.get("base_branch", "main")
+        rc, changed = d.git(["diff", "--name-only", "--no-renames", "-z", base, "--"], cwd=repo)
+        if rc != 0:
+            return []
+        candidates = {p for p in changed.split("\0") if p}
+        rc, untracked = d.git(["ls-files", "--others", "--exclude-standard", "-z"], cwd=repo)
+        if rc == 0:
+            candidates |= {p for p in untracked.split("\0") if p}
+        differing = []
+        for p in sorted(candidates):
+            held_rc, held = d.git(["rev-parse", "--verify", "--quiet", f"{base}:{p}"], cwd=repo)
+            here_rc, here = (d.git(["hash-object", "--", p], cwd=repo)
+                             if (Path(repo) / p).is_file() else (1, ""))
+            if (held.strip() if held_rc == 0 else None) != (here.strip() if here_rc == 0 else None):
+                differing.append(p)
+        return differing
 
     def scope_violations(self):
         w, d = self.w, self.d
@@ -581,6 +606,9 @@ class AttemptRunner:
         except ValueError as exc:
             return "out_of_scope", str(exc), info
         gap = scope_gap(task, c) if c.get("scope_gate", True) else ""
+        gap = gap or scope_required_gap(task, c) or protected_gap(task, c)
+        if not gap and c.get("dirty_overlap_gate") and task.get("allowed_paths"):
+            gap = dirty_overlap_gap(task, c, self.owner_changes(c))
         if gap:
             # Before the worktree, before the baseline suite, before the first request.
             d.log(f"{task['id']} has no workable scope: {gap}", wname)

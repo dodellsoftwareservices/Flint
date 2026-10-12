@@ -24,6 +24,8 @@ sys.path.insert(0, str(ROOT))
 from swarm import swarmd  # noqa: E402
 sys.path.insert(0, str(ROOT / "swarm"))
 from app import SwarmApplication  # noqa: E402
+sys.path.insert(0, str(ROOT / "bench"))
+import packets  # noqa: E402
 
 
 def harness_commit():
@@ -47,8 +49,14 @@ def main(path):
             print(f"skip   {t['ref']}: already queued as {book['tasks'][t['ref']]['id']}")
             continue
         deps = [book["tasks"][d]["id"] for d in t.get("depends_on", [])]
+        flaws = packets.problems(t, wave)
+        if flaws and not wave.get("allow_weak_packets"):
+            print(f"REFUSED {t['ref']}: " + "; ".join(flaws))
+            continue
         row = app.add_task(t["title"], t["detail"], t["kind"], priority=t.get("priority", 1),
                            acceptance=t["acceptance"], allowed_paths=t.get("allowed_paths"),
+                           verification_commands=t.get("verification_commands"),
+                           touches_protected=t.get("touches_protected"),
                            depends_on=deps or None, origin="human")
         if not row:
             print(f"FAILED {t['ref']}: not queued (queue full or duplicate title)")

@@ -502,6 +502,32 @@ class RepoIdentityCaseTests(RepoCase):
         for n in ("skyRing", "SkyRing", "SKYRING"):
             self.assertEqual(swarmd.repo_slug(self.root / n), legacy)
 
+    def test_a_swarm_with_only_a_queue_is_not_lost(self):
+        """Tasks added but never run leave a queue and no journal; the benchmark's enqueue.py
+        makes exactly this, and it must still be found under any spelling."""
+        legacy = swarmd._slug(self.dir.resolve().parent / "SkyRing")
+        (self.root / "states" / legacy).mkdir()
+        (self.root / "states" / legacy / "queue.jsonl").write_text('{"id": "t1"}\n')
+        for n in ("skyRing", "SkyRing", "SKYRING"):
+            self.assertEqual(swarmd.repo_slug(self.root / n), legacy)
+
+    def test_two_spellings_with_history_give_one_answer_whichever_is_typed(self):
+        small = swarmd._slug(self.dir.resolve().parent / "SkyRing")
+        large = swarmd._slug(self.dir.resolve().parent / "SKYRING")
+        for slug, size in ((small, 10), (large, 5000)):
+            (self.root / "states" / slug).mkdir()
+            (self.root / "states" / slug / "journal.jsonl").write_text("x" * size)
+        answers = {swarmd.repo_slug(self.root / n) for n in ("skyRing", "SkyRing", "SKYRING", "skyring")}
+        self.assertEqual(answers, {large})                       # the swarm with the most work
+
+    def test_a_tie_goes_to_the_filesystems_own_spelling(self):
+        for n in ("SkyRing", "skyRing"):
+            slug = swarmd._slug(self.dir.resolve().parent / n)
+            (self.root / "states" / slug).mkdir()
+            (self.root / "states" / slug / "journal.jsonl").write_text("{}\n")
+        self.assertEqual({swarmd.repo_slug(self.root / n) for n in ("SkyRing", "skyRing")},
+                         {swarmd._slug(swarmd.true_path(self.dir))})
+
 
 class WidenPacketScopeTests(RepoCase):
     """S5 follow-through. The stamina packets were repaired by widening allowed_paths in place,

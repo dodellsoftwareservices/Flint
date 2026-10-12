@@ -186,7 +186,8 @@ class HotReloadTests(unittest.TestCase):
         base = {"repo": str(self.root), "test_cmd": "true", "workers": 1,
                 "models": ["a:free"], "steps": {"implementer": 12}}
         self.path.write_text(json.dumps({**base, **kw}))
-        return json.loads(self.path.read_text())
+        # As load_cfg returns it: a running daemon's config always has every role's steps.
+        return swarmd.with_default_steps(json.loads(self.path.read_text()))
 
     def running(self, **kw):
         """A config as a daemon holds it, with the baseline mtime already taken."""
@@ -210,7 +211,8 @@ class HotReloadTests(unittest.TestCase):
         self.touch(models=["b:free", "c:free"], steps={"implementer": 20})
         self.assertEqual(sorted(swarmd.watch_config(c)), ["models", "steps"])
         self.assertEqual(c["models"], ["b:free", "c:free"])
-        self.assertEqual(c["steps"], {"implementer": 20})
+        # The file's role is applied and the roles it omits keep their defaults.
+        self.assertEqual(c["steps"], {**swarmd.DEFAULT_STEPS, "implementer": 20})
 
     def test_every_key_the_review_names_is_reloadable(self):
         for key in ("models", "paid_models", "steps", "role_timeouts", "turn_timeout",

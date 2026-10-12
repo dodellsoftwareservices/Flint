@@ -26,7 +26,8 @@ except ImportError:  # pragma: no cover - exercised by the top-level swarmd iden
 KINDS = ("feature", "bugfix", "test", "refactor")
 META = ("persona", "planner_model", "priority", "depth", "parent", "origin", "acceptance",
         "depends_on", "root", "strategy", "execution_class", "allow_test_changes", "serves",
-        "packet", "allowed_paths", "verification_commands", "request_class", "must_run_first")
+        "packet", "allowed_paths", "verification_commands", "request_class", "must_run_first",
+        "touches_protected")
 TEST_CHANGE_ORIGINS = frozenset({"human", "cursor"})
 
 
@@ -285,6 +286,14 @@ class TaskQueue:
                 if task.get("origin") not in TEST_CHANGE_ORIGINS:
                     raise ValueError("only a person can allow a task to change existing tests")
                 task["allow_test_changes"] = True
+            if task.get("touches_protected"):
+                # Naming an owner-only file is a decision for a person, never for the planner.
+                by_a_person = task.get("origin") in TEST_CHANGE_ORIGINS
+                if not by_a_person:
+                    raise ValueError("only a person can let a task touch owner-only paths")
+                if (not isinstance(task["touches_protected"], list)
+                        or any(not isinstance(p, str) or not p for p in task["touches_protected"])):
+                    raise ValueError("touches_protected must be a list of paths")
             criteria(task)
             validate_scope(task)
             known = {row["id"]: row for row in history}

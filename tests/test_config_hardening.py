@@ -123,3 +123,59 @@ class PerRepositoryTurnBookTests(RepoCase):
 if __name__ == "__main__":
     import unittest
     unittest.main()
+
+
+class DefaultStepsTests(RepoCase):
+    """A tuned per-repo file without `steps` used to crash every attempt with KeyError: 'steps'
+    before any model ran (SkyRing, 2026-10-11: five attempts across three tasks)."""
+
+    def test_a_config_without_steps_gets_the_shipped_defaults(self):
+        self.write_config(self.default, workers=1)
+        c = swarmd.load_cfg()
+        self.assertEqual(c["steps"], swarmd.DEFAULT_STEPS)
+        for role in ("implementer", "adversary", "repair", "planner", "decomposer", "architect", "judge"):
+            self.assertIn(role, c["steps"])
+
+    def test_a_role_the_file_sets_keeps_its_value_and_the_rest_are_filled(self):
+        self.write_config(self.default, steps={"implementer": 7, "judge": 2})
+        steps = swarmd.load_cfg()["steps"]
+        self.assertEqual(steps["implementer"], 7)
+        self.assertEqual(steps["judge"], 2)
+        self.assertEqual(steps["adversary"], swarmd.DEFAULT_STEPS["adversary"])
+
+    def test_a_non_object_steps_value_does_not_crash(self):
+        self.write_config(self.default, steps=None)
+        self.assertEqual(swarmd.load_cfg()["steps"], swarmd.DEFAULT_STEPS)
+        self.assertEqual(swarmd.with_default_steps({"steps": 5})["steps"], swarmd.DEFAULT_STEPS)
+
+    def test_defaults_do_not_alter_other_settings_or_mutate_the_input(self):
+        original = {"workers": 2}
+        out = swarmd.with_default_steps(original)
+        self.assertEqual(out["workers"], 2)
+        self.assertNotIn("steps", original)
+        self.assertEqual(swarmd.with_default_steps("not a config"), "not a config")
+
+    def test_a_live_edit_removing_steps_keeps_the_defaults(self):
+        self.write_config(self.default, steps={"implementer": 9})
+        c = swarmd.load_cfg()
+        swarmd.CONFIG.write_text(json.dumps({k: v for k, v in c.items() if k != "steps"}))
+        swarmd._cfg_seen["mtime"] = 1  # force the next read to look changed
+        swarmd.watch_config(c)
+        self.assertEqual(c["steps"], swarmd.DEFAULT_STEPS)
+
+
+class GuardKeyWarningTests(RepoCase):
+    def test_a_tuned_config_that_omits_the_guard_keys_is_warned(self):
+        out = swarmd.config_warnings({"repo": "/work/game", "test_cmd": "make test", "workers": 1})
+        warning = next((w for w in out if "guard setting(s)" in w), "")
+        for key in swarmd.GUARD_KEYS:
+            self.assertIn(key, warning)
+
+    def test_stating_every_guard_key_silences_the_warning(self):
+        c = {"repo": "/work/game", "test_cmd": "make test", "workers": 1}
+        c.update({k: False for k in swarmd.GUARD_KEYS})
+        self.assertFalse([w for w in swarmd.config_warnings(c) if "guard setting(s)" in w])
+
+    def test_the_unconfigured_template_is_not_warned_about(self):
+        out = swarmd.config_warnings({"repo": "__REPO__", "test_cmd": "__TEST__", "workers": 1})
+        self.assertFalse([w for w in out if "guard setting(s)" in w])
