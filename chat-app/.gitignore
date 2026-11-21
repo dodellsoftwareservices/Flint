@@ -1,0 +1,7 @@
+node_modules/
+.sessions/
+agent.config.json
+dist/
+electron/flint-root.txt
+test/e2e/out/
+build/icon-1024.png

@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flint Chat</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'self' data: blob:; media-src 'self' blob:">
+<script src="/js/theme-init.js"></script>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ============================= Sidebar ============================= -->
+  <aside id="sidebar">
+    <div id="sidebar-top">
+      <div id="traffic-light-spacer"></div>
+      <div id="mode-switch" role="tablist" aria-label="Mode">
+        <button id="mode-chat" class="mode-btn active" role="tab" aria-selected="true" title="Chat Mode" aria-label="Chat Mode">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5h7a2.5 2.5 0 0 1 2.5 2.5v3.5a2.5 2.5 0 0 1-2.5 2.5H7l-3.2 2.6V11A2.5 2.5 0 0 1 2 8.5V5a2.5 2.5 0 0 1 2.5-2.5Z"/></svg>
+        </button>
+        <button id="mode-swarm" class="mode-btn" role="tab" aria-selected="false" title="Swarm Mode" aria-label="Swarm Mode">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5 1.5 8 5 11.5"/><path d="M11 4.5 14.5 8 11 11.5"/><path d="M9.2 3 6.8 13"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="sidebar-scroll">
+      <button id="btn-new-chat" class="new-chat-btn" title="New chat" type="button">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+        New chat
+      </button>
+
+      <!-- Nav group: Skills / Connectors / Compare -->
+      <div id="sidebar-nav" class="side-nav" role="navigation" aria-label="Pages">
+        <button id="nav-skills" class="nav-row" type="button" title="Skills">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5h5.5a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 0-1.5-1.5H3.5z"/><path d="M12.5 5v7.5a1.5 1.5 0 0 1-1.5 0"/></svg>
+          <span>Skills</span>
+        </button>
+        <button id="nav-connectors" class="nav-row" type="button" title="Connectors">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 8.5 8.5 9.5a2 2 0 0 1 0 2.8l-1.5 1.5a2 2 0 0 1-2.8 0l-1-1a2 2 0 0 1 0-2.8l1.5-1.5"/><path d="M8.5 7.5 7.5 6.5a2 2 0 0 1 0-2.8L9 2.2a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8l-1.5 1.5"/></svg>
+          <span>Connectors</span>
+        </button>
+        <button id="nav-compare" class="nav-row" type="button" title="Compare models">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5h4v9H3a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Z"/><path d="M13 3.5H9v9h4a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1Z"/><path d="M7 2.5v3M9 2.5v3"/></svg>
+          <span>Compare</span>
+        </button>
+        <button id="nav-usage" class="nav-row" type="button" title="Usage">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.5v11h11"/><rect x="4" y="8" width="2.2" height="4" rx="0.5"/><rect x="7" y="5" width="2.2" height="7" rx="0.5"/><rect x="10" y="2.5" width="2.2" height="9.5" rx="0.5"/></svg>
+          <span>Usage</span>
+        </button>
+      </div>
+
+      <!-- Chat-mode sections -->
+      <div id="chat-sidebar-sections">
+        <section class="side-section" id="projects-section">
+          <div class="section-header">
+            <span class="section-title">Projects</span>
+            <button id="btn-new-project" class="icon-btn" title="New project" aria-label="New project">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+            </button>
+          </div>
+          <div id="projects-list" class="side-list"></div>
+        </section>
+        <section class="side-section" id="chats-section">
+          <div class="section-header">
+            <span class="section-title" id="chats-section-title">Chats</span>
+          </div>
+          <div id="chats-section-hint" class="dim hidden"></div>
+          <div id="chats-list" class="side-list"></div>
+          <button id="btn-archived" class="archived-link hidden" type="button" title="Show archived chats">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11l-1 9h-9z"/><path d="M4 4.5 5 2h6l1 2.5"/></svg>
+            <span>Archived</span>
+          </button>
+        </section>
+      </div>
+
+      <!-- Swarm-mode section -->
+      <section class="side-section hidden" id="repos-section">
+        <div class="section-header">
+          <span class="section-title">Repos</span>
+        </div>
+        <div id="repos-list" class="side-list"></div>
+      </section>
+    </div>
+
+    <div id="sidebar-bottom">
+      <button id="btn-settings" class="sidebar-settings-btn" type="button">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.4"/>
+          <path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M12.5 3.5l-1.4 1.4M4.9 11.1l-1.4 1.4"/>
+        </svg>
+        Settings
+      </button>
+    </div>
+  </aside>
+
+  <!-- ============================== Main ============================== -->
+  <main id="main">
+    <header id="main-header">
+      <div id="header-left">
+        <span id="header-title" class="hidden"></span>
+        <button id="btn-back" class="icon-btn hidden" title="Back to chat" aria-label="Back to chat">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5"/></svg>
+        </button>
+        <button id="btn-shortcuts" class="icon-btn header-shortcuts-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5 14 8 8 13.5 2 8z"/></svg>
+        </button>
+        <span id="mode-title">Chat Mode</span>
+        <span id="swarm-title" class="hidden"></span>
+        <span id="page-title" class="hidden"></span>
+        <span id="header-project-btn" class="hidden"></span>
+        <span id="chat-title" title="New chat">New chat</span>
+      </div>
+    </header>
+
+    <!-- ==================== Chat mode pane ==================== -->
+    <section id="pane-chat">
+      <div id="banner-no-key" class="hidden">
+        <span>No OpenRouter API key set.</span>
+        <button id="btn-banner-settings" type="button">Open Settings</button>
+      </div>
+      <div id="messages"></div>
+
+      <div id="empty-state">
+        <div id="empty-logo">Flint Chat</div>
+        <div id="empty-context-line" class="dim"></div>
+        <div id="empty-model" class="dim"></div>
+        <div class="hint dim">Press ⌘K to search chats, ⌘N for a new chat</div>
+      </div>
+
+      <div id="composer-wrap" class="hidden">
+        <div id="approval-waiting" class="approval-waiting hidden">Waiting for your approval…</div>
+        <div id="composer-card">
+          <div id="attachment-chips" class="hidden"></div>
+          <textarea id="composer" rows="1" placeholder="How can I help?"></textarea>
+          <div id="composer-bottom">
+            <button id="btn-attach" class="composer-icon-btn" title="Attach files or photos (also enables Web search, Thinking and Style)" aria-label="Attach &amp; options">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+            </button>
+            <div id="composer-pills" class="composer-pills"></div>
+            <div id="composer-right">
+              <div id="mic-wrap">
+                <button id="btn-mic" class="composer-icon-btn" disabled title="Voice input — coming soon" aria-label="Voice input">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"/></svg>
+                </button>
+                <button id="btn-mic-chevron" class="composer-icon-btn mic-chevron" disabled title="Voice input — coming soon" aria-label="Voice input options">
+                  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg>
+                </button>
+                <span id="mic-timer" class="hidden" aria-live="off">0:00</span>
+              </div>
+              <div id="mic-menu" class="hidden">
+                <div class="mm-title">Input device</div>
+                <div id="mic-devices"></div>
+                <div class="mm-title">Transcription model</div>
+                <div id="mic-models"></div>
+                <div id="mic-menu-note" class="dim"></div>
+              </div>
+              <button id="btn-send" title="Send" aria-label="Send">
+                <svg id="send-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>
+                <svg id="stop-icon" class="hidden" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div id="composer-underbar">
+          <button id="btn-context" class="composer-ctx-btn" title="Context" aria-label="Context">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2" width="11" height="4.5" rx="1.5"/><rect x="2.5" y="9.5" width="11" height="4.5" rx="1.5"/></svg>
+            <span id="ctx-badge" class="ctx-count-badge hidden"></span>
+          </button>
+          <div id="composer-model">
+            <button id="btn-model-picker" title="Choose model" aria-label="Choose model">
+              <span id="model-picker-label">openrouter/auto</span>
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5 8 10.5 12 6.5"/></svg>
+            </button>
+            <div id="model-popover" class="hidden">
+              <input type="text" id="model-search" placeholder="Search models…" autocomplete="off" aria-label="Search models">
+              <label class="free-only"><input type="checkbox" id="model-free-only"> Free only</label>
+              <div id="model-filters">
+                <button type="button" class="filter-chip" data-filter="free">Free</button>
+                <button type="button" class="filter-chip" data-filter="vision">Vision</button>
+                <button type="button" class="filter-chip" data-filter="tools">Tools</button>
+                <button type="button" class="filter-chip" data-filter="reasoning">Reasoning</button>
+              </div>
+              <div id="model-list" role="listbox"></div>
+              <div id="model-count" class="dim"></div>
+            </div>
+          </div>
+        </div>
+        <div id="no-tools-note" class="dim hidden"></div>
+
+        <!-- + menu (anchored to the + button) -->
+        <div id="attach-menu" class="hidden">
+          <button id="attach-menu-files" type="button">Add files or photos</button>
+          <button id="attach-menu-project" type="button">Add project file…</button>
+          <button id="attach-menu-websearch" type="button">Web search</button>
+          <div id="attach-menu-thinking">
+            <button id="attach-menu-reasoning" type="button" aria-haspopup="true" aria-expanded="false">Extended thinking</button>
+            <div id="thinking-levels" class="hidden">
+              <button type="button" class="tl-item" data-level="off">Off</button>
+              <button type="button" class="tl-item" data-level="low">Low</button>
+              <button type="button" class="tl-item" data-level="medium">Medium</button>
+              <button type="button" class="tl-item" data-level="high">High</button>
+            </div>
+          </div>
+          <div id="attach-menu-style">
+            <button id="attach-menu-style-btn" type="button" aria-haspopup="true" aria-expanded="false">Style</button>
+            <div id="style-list" class="hidden"></div>
+          </div>
+          <div id="attach-menu-caps" class="dim"></div>
+        </div>
+
+        <!-- Parameters popover (D2) -->
+        <div id="params-popover" class="hidden" role="dialog" aria-label="Generation parameters">
+          <div class="params-title">Parameters</div>
+
+          <div class="param-row">
+            <label for="param-temperature">Temperature <span class="param-value" id="param-temperature-val">—</span></label>
+            <input type="range" id="param-temperature" min="0" max="2" step="0.1">
+          </div>
+
+          <div class="param-row">
+            <label for="param-top-p">Top P <span class="param-value" id="param-top-p-val">—</span></label>
+            <input type="range" id="param-top-p" min="0" max="1" step="0.05">
+          </div>
+
+          <div class="param-row">
+            <label for="param-max-tokens">Max tokens <span class="param-value" id="param-max-tokens-val">—</span></label>
+            <input type="range" id="param-max-tokens" min="1" max="200000" step="1">
+          </div>
+
+          <div class="param-row">
+            <label for="param-seed">Seed</label>
+            <input type="number" id="param-seed" min="0" step="1" placeholder="random">
+          </div>
+
+          <div class="param-row param-system">
+            <label for="param-system-prompt">System prompt (this chat)</label>
+            <textarea id="param-system-prompt" rows="3" placeholder="Optional per-chat system prompt"></textarea>
+          </div>
+
+          <div class="params-actions">
+            <button id="params-reset" type="button" class="ctx-link">Reset to defaults</button>
+          </div>
+        </div>
+      </div>
+      <input type="file" id="attach-file-input" multiple hidden>
+
+      <!-- drop overlay -->
+      <div id="drop-overlay" class="hidden">
+        <div class="drop-overlay-box">Drop files to attach</div>
+      </div>
+
+      <!-- lightbox -->
+      <div id="lightbox" class="hidden">
+        <img id="lightbox-img" alt="">
+      </div>
+
+      <!-- context popover (A5) -->
+      <div id="context-popover" class="hidden">
+        <div class="ctx-section">
+          <div class="ctx-title">Project</div>
+          <select id="ctx-project" title="Project"></select>
+          <div id="ctx-project-summary" class="dim"></div>
+          <button id="ctx-open-project" type="button" class="ctx-link hidden">Open project</button>
+        </div>
+        <div class="ctx-section">
+          <div class="ctx-title">Skills</div>
+          <div id="ctx-skills-placeholder" class="ctx-placeholder dim">No skills yet</div>
+          <div id="ctx-skills" class="ctx-skills"></div>
+        </div>
+        <div class="ctx-section">
+          <div class="ctx-title">Connectors</div>
+          <div id="ctx-connectors-placeholder" class="ctx-placeholder dim">No connectors yet</div>
+          <div id="ctx-connectors" class="ctx-skills"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Project view pane ==================== -->
+    <section id="pane-project" class="hidden">
+      <div class="project-view">
+        <h2 id="pv-heading">Project</h2>
+        <div class="pv-row">
+          <label for="pv-name">Name</label>
+          <input type="text" id="pv-name" autocomplete="off">
+        </div>
+        <div class="pv-row">
+          <label for="pv-instructions">Instructions</label>
+          <textarea id="pv-instructions" rows="6" placeholder="Context that is sent as a system message with every chat in this project…"></textarea>
+        </div>
+        <div class="pv-row">
+          <label for="pv-model">Default model</label>
+          <select id="pv-model"></select>
+          <span class="pv-hint">“Use chat default” leaves each chat's model untouched.</span>
+        </div>
+        <div class="pv-row">
+          <label>Context size</label>
+          <span id="pv-tokens" class="dim">0 tokens (approx.)</span>
+          <div id="pv-ctx-meter" class="pv-ctx-meter hidden"></div>
+        </div>
+        <div class="pv-row">
+          <label for="pv-group">Group</label>
+          <input type="text" id="pv-group" list="pv-group-list" autocomplete="off" placeholder="e.g. Work / Personal">
+          <datalist id="pv-group-list"></datalist>
+          <span class="pv-hint">Group projects together in the sidebar. Drag a project onto a group header to move it.</span>
+        </div>
+
+        <div class="pv-skills">
+          <div class="pv-skills-header">
+            <span>Skills <span id="pv-skills-count" class="dim"></span></span>
+            <button id="pv-skills-add" class="small-btn" type="button">Add skill</button>
+          </div>
+          <div id="pv-skills-list" class="pv-skills-list"></div>
+          <div id="pv-skills-picker" class="pv-skills-picker hidden">
+            <div id="pv-skills-picker-list"></div>
+          </div>
+        </div>
+
+        <div class="pv-skills">
+          <div class="pv-skills-header">
+            <span>Connectors <span id="pv-connectors-count" class="dim"></span></span>
+            <button id="pv-connectors-add" class="small-btn" type="button">Add connector</button>
+          </div>
+          <div id="pv-connectors-list" class="pv-connectors-list"></div>
+          <div id="pv-connectors-picker" class="pv-connectors-picker hidden">
+            <div id="pv-connectors-picker-list"></div>
+          </div>
+        </div>
+
+        <div class="pv-files">
+          <div class="pv-files-header">
+            <span>Files <span id="pv-files-count" class="dim"></span></span>
+            <button id="pv-add-files" class="small-btn">Add files</button>
+          </div>
+          <div id="pv-files-list" class="pv-files-list"></div>
+          <div id="pv-files-empty" class="pv-files-empty">No project files yet.</div>
+          <div class="pv-hint">Drop files here or click “Add files”. Text, images and PDFs are supported; files &gt; 1 MB or containing NUL are skipped. Disabled files stay out of context.</div>
+        </div>
+
+        <div class="pv-actions">
+          <button id="pv-save" class="primary-btn">Save</button>
+          <button id="pv-delete" class="danger-btn">Delete project</button>
+          <span class="pv-actions-spacer"></span>
+        </div>
+      </div>
+      <input type="file" id="pv-file-input" multiple hidden>
+    </section>
+
+    <!-- ==================== Skills view pane (B6) ==================== -->
+    <section id="pane-skills" class="hidden">
+      <div class="skills-view">
+        <h2 id="skills-heading">Skills</h2>
+        <div id="skills-body"></div>
+      </div>
+    </section>
+
+    <!-- ==================== Connectors view pane (C3) ==================== -->
+    <section id="pane-connectors" class="hidden">
+      <div class="connectors-view">
+        <h2 id="connectors-heading">Connectors</h2>
+        <div id="connectors-body"></div>
+      </div>
+    </section>
+
+    <!-- ==================== Compare view pane (D2) ==================== -->
+    <section id="pane-compare" class="hidden">
+      <div class="compare-view">
+        <div class="compare-toolbar">
+          <h2 id="compare-heading">Compare</h2>
+        </div>
+        <div id="compare-models" class="compare-models" role="group" aria-label="Models to compare"></div>
+        <textarea id="compare-input" rows="3" placeholder="Ask 2–4 models the same question…" aria-label="Compare prompt"></textarea>
+        <div id="compare-run-row">
+          <span id="compare-count" class="dim">Pick 2–4 models</span>
+          <button id="compare-run" class="primary-btn" type="button" disabled>Compare</button>
+        </div>
+        <div id="compare-cols" class="compare-cols"></div>
+      </div>
+    </section>
+
+    <!-- ==================== Usage dashboard pane (E2) ==================== -->
+    <section id="pane-usage" class="hidden">
+      <div class="usage-view">
+        <div class="usage-toolbar">
+          <h2 id="usage-heading" class="page-heading">Usage</h2>
+          <div class="usage-toolbar-right">
+            <div id="usage-range" class="seg" role="group" aria-label="Date range"></div>
+            <select id="usage-project" class="usage-filter" aria-label="Filter by project">
+              <option value="">All projects</option>
+            </select>
+            <select id="usage-model" class="usage-filter" aria-label="Filter by model">
+              <option value="">All models</option>
+            </select>
+            <button id="usage-export" class="small-btn" type="button">Export…</button>
+            <button id="usage-refresh" class="small-btn" type="button">Refresh</button>
+          </div>
+        </div>
+        <div id="usage-filter-bar" class="usage-filter-bar hidden"></div>
+        <div id="usage-page-body" class="usage-page-body">
+          <div id="usage-account" class="usage-anchor"></div>
+          <div id="usage-events" class="usage-anchor"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Swarm mode pane ==================== -->
+    <section id="pane-swarm" class="hidden">
+      <div id="swarm-norepos" class="hidden">
+        <h2>No swarm repos found</h2>
+        <p>Run <code>swarm init &lt;repo&gt;</code> in the terminal first to create a repo under <code>swarm/configs/</code>, then refresh this panel.</p>
+      </div>
+
+      <div id="swarm-main" class="hidden">
+        <div id="swarm-status-strip">
+          <div class="status-item"><span class="status-label">Daemon</span><span id="sw-daemon" class="status-value">—</span><span id="sw-daemon-reason" class="status-sub hidden"></span></div>
+          <div class="status-item"><span class="status-label">Queue</span><span id="sw-queue" class="status-value">—</span></div>
+          <div class="status-item"><span class="status-label">Requests left today</span><span id="sw-requests" class="status-value">—</span><span id="sw-requests-reset" class="status-sub hidden"></span></div>
+          <div class="status-item"><span class="status-label">Spend</span><span id="sw-spend" class="status-value">—</span></div>
+          <div class="status-item"><span class="status-label">Landed</span><span id="sw-landed" class="status-value">—</span></div>
+          <div class="status-item"><span class="status-label">Parked</span><span id="sw-parked" class="status-value">—</span></div>
+          <div class="status-item"><span class="status-label">Pacing</span><span id="sw-pacing" class="status-value">—</span></div>
+          <button id="btn-swarm-refresh" class="small-btn">Refresh</button>
+        </div>
+
+        <div id="swarm-overview">
+          <div id="sw-headline"></div>
+          <div id="sw-why" class="dim"></div>
+          <div id="sw-warnings" class="hidden"></div>
+        </div>
+
+        <div id="swarm-tabs" role="tablist">
+          <button class="swarm-tab active" role="tab" aria-selected="true" data-tab="queue">Queue</button>
+          <button class="swarm-tab" role="tab" aria-selected="false" data-tab="landed">Landed</button>
+          <button class="swarm-tab" role="tab" aria-selected="false" data-tab="parked">Parked</button>
+          <button class="swarm-tab" role="tab" aria-selected="false" data-tab="activity">Activity</button>
+        </div>
+        <div id="swarm-tab-content"></div>
+
+        <details class="raw-status"><summary>Raw status</summary><pre id="sw-raw"></pre></details>
+
+        <div class="swarm-newtask">
+          <h3>New task</h3>
+          <div class="nt-row">
+            <label for="nt-title">Title</label>
+            <input type="text" id="nt-title" placeholder="Describe the task" autocomplete="off">
+          </div>
+          <div class="nt-row">
+            <label for="nt-detail">Detail</label>
+            <textarea id="nt-detail" rows="4" placeholder="Optional extra detail"></textarea>
+          </div>
+          <div class="nt-row nt-inline">
+            <label for="nt-kind">Kind</label>
+            <select id="nt-kind">
+              <option value="feature">feature</option>
+              <option value="bugfix">bugfix</option>
+              <option value="test">test</option>
+              <option value="refactor">refactor</option>
+            </select>
+            <label for="nt-priority">Priority</label>
+            <input type="number" id="nt-priority" value="1" min="1" max="9" step="1">
+          </div>
+          <div class="nt-actions">
+            <button id="nt-preview" class="small-btn">Preview</button>
+            <button id="nt-queue" class="primary-btn">Queue task</button>
+          </div>
+          <pre id="nt-result" class="hidden"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Settings page pane (E3) ==================== -->
+    <section id="pane-settings" class="hidden">
+      <div class="settings-page">
+        <nav class="settings-subnav" aria-label="Settings sections">
+          <div class="settings-subnav-title">Settings</div>
+          <button type="button" class="settings-nav-btn" data-section="account">Account</button>
+          <button type="button" class="settings-nav-btn" data-section="general">General</button>
+          <button type="button" class="settings-nav-btn" data-section="models">Models</button>
+          <button type="button" class="settings-nav-btn" data-section="usage">Usage &amp; budget</button>
+          <button type="button" class="settings-nav-btn" data-section="skills">Skills</button>
+          <button type="button" class="settings-nav-btn" data-section="connectors">Connectors</button>
+          <button type="button" class="settings-nav-btn" data-section="swarm">Swarm</button>
+          <button type="button" class="settings-nav-btn" data-section="data">Data &amp; privacy</button>
+          <button type="button" class="settings-nav-btn" data-section="about">About</button>
+        </nav>
+        <div id="settings-sections" class="settings-sections"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== Artifacts side panel (D3) ==================== -->
+  <aside id="artifacts-panel" class="hidden" aria-label="Artifacts">
+    <div id="artifacts-drag" class="artifacts-drag" title="Drag to resize"></div>
+    <div class="artifacts-header">
+      <div class="artifacts-title">
+        <span id="artifacts-name">Artifact</span>
+        <label class="artifacts-version" title="Versions of this artifact">
+          <select id="artifacts-version"></select>
+        </label>
+      </div>
+      <div class="artifacts-actions">
+        <button id="artifacts-copy" type="button" class="small-btn" title="Copy code">Copy</button>
+        <button id="artifacts-download" type="button" class="small-btn" title="Download code">Download</button>
+        <button id="artifacts-close" type="button" class="icon-btn" title="Close panel (Esc)" aria-label="Close artifacts panel">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="artifacts-tabs" role="tablist" aria-label="Artifact view">
+      <button id="artifacts-tab-preview" type="button" role="tab" aria-selected="true">Preview</button>
+      <button id="artifacts-tab-code" type="button" role="tab" aria-selected="false">Code</button>
+    </div>
+    <div class="artifacts-body">
+      <div id="artifacts-preview" class="artifacts-pane">
+        <iframe id="artifacts-iframe" sandbox="allow-scripts" title="Artifact preview"></iframe>
+      </div>
+      <div id="artifacts-code" class="artifacts-pane hidden">
+        <pre id="artifacts-code-pre"><code id="artifacts-code-el"></code></pre>
+      </div>
+    </div>
+    <div id="artifacts-empty" class="artifacts-empty dim">No artifact open.</div>
+  </aside>
+</div>
+
+<!-- ==================== Modal: create project ==================== -->
+<div id="modal-project-create" class="modal-backdrop hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-pc-title">
+    <h2 id="m-pc-title">New project</h2>
+    <label for="m-pc-name">Name</label>
+    <input type="text" id="m-pc-name" placeholder="e.g. Atlas backend" autocomplete="off">
+    <div class="modal-actions">
+      <button id="m-pc-cancel" class="small-btn">Cancel</button>
+      <button id="m-pc-create" class="primary-btn">Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== Settings dialog: replaced by the full Settings page (E3); pane: settings ==================== -->
+<div id="settings-dialog" class="modal-backdrop hidden" aria-hidden="true"></div>
+
+<!-- ==================== Command palette (D1, ⌘K) ==================== -->
+<div id="palette-backdrop" class="hidden">
+  <div id="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+    <input type="text" id="palette-input" placeholder="Search chats and messages…" autocomplete="off" aria-label="Search chats and messages">
+    <div id="palette-results" role="listbox"></div>
+    <div id="palette-actions" role="listbox" aria-label="Actions"></div>
+    <div id="palette-footer" class="dim">↑↓ to navigate · Enter to open · Esc to close</div>
+  </div>
+</div>
+
+<!-- ==================== Keyboard shortcuts sheet (D1) ==================== -->
+<div id="shortcuts-backdrop" class="modal-backdrop hidden">
+  <div class="modal shortcuts-sheet" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+    <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+    <div class="shortcut-row"><span>New chat</span><kbd>⌘ N</kbd></div>
+    <div class="shortcut-row"><span>Command palette</span><kbd>⌘ K</kbd></div>
+    <div class="shortcut-row"><span>Settings</span><kbd>⌘ ,</kbd></div>
+    <div class="shortcut-row"><span>Toggle sidebar</span><kbd>⌘ ⇧ S</kbd></div>
+    <div class="shortcut-row"><span>Focus composer</span><kbd>⌘ /</kbd></div>
+    <div class="shortcut-row"><span>Compare models</span><kbd>⌘ ⇧ C</kbd></div>
+    <div class="shortcut-row"><span>Edit your last message</span><kbd>↑</kbd></div>
+    <div class="shortcut-row"><span>Stop streaming / close popover</span><kbd>Esc</kbd></div>
+    <div class="modal-actions">
+      <button id="shortcuts-close" class="small-btn" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script src="/vendor/marked.js"></script>
+<script src="/vendor/purify.js"></script>
+<script src="/vendor/highlight.js"></script>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

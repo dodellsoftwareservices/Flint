@@ -1,0 +1,25 @@
+{
+  "name": "flint-chat",
+  "productName": "Flint Chat",
+  "version": "0.1.0",
+  "description": "Standalone OpenRouter chat app with projects, plus a panel over the Flint swarm",
+  "main": "electron/main.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "env -u ELECTRON_RUN_AS_NODE electron .",
+    "serve": "node server.js",
+    "package": "sh scripts/package.sh",
+    "install-app": "sh scripts/install.sh",
+    "test": "node --test \"test/*.test.js\"",
+    "e2e": "node test/e2e/run.js"
+  },
+  "dependencies": {
+    "@highlightjs/cdn-assets": "^11.12.0",
+    "dompurify": "^3.2.0",
+    "marked": "^18.2.1"
+  },
+  "devDependencies": {
+    "electron": "^45.4.1"
+  }
+}
