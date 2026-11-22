@@ -53,7 +53,7 @@ const shots = [
     await exec(`document.querySelector('#composer-wrap').classList.remove('hidden')`);
   } },
   { name: 'chat-conversation', fn: async (exec) => {
-    await exec(`window.FlintTest.openProjectPage(${JSON.stringify('p-10000000-0000-4000-8000-000000000001')})`);
+    await exec(`(() => { const row = [...document.querySelectorAll('#chats-list *')].find((n) => n.children.length === 0 && /Docs heading style review/.test(n.textContent)); if (row) row.click(); return !!row; })()`);
     await sleep(250);
     await exec(`window.FlintTest.state()`);
     await exec(LITTER);
@@ -78,7 +78,7 @@ const shots = [
     })()`);
   } },
   { name: 'project-page', fn: async (exec) => {
-    await exec(`window.FlintTest.openProjectPage(${JSON.stringify('p-10000000-0000-4000-8000-000000000001')})`);
+    await exec(`window.FlintTest.openProjectPage(${JSON.stringify('a1000000-0000-4000-8000-000000000001')})`);
     await sleep(300);
   } },
   { name: 'skills', fn: async (exec) => {
@@ -101,7 +101,7 @@ const shots = [
   } },
   { name: 'tool-approval', fn: async (exec) => {
     // Reuse chat-conversation's view, then inject a rendered-style approval card.
-    await exec(`window.FlintTest.openProjectPage(${JSON.stringify('p-10000000-0000-4000-8000-000000000001')})`);
+    await exec(`window.FlintTest.openProjectPage(${JSON.stringify('a1000000-0000-4000-8000-000000000001')})`);
     await sleep(250);
     await exec(`(() => {
       const wrap = document.querySelector('#messages');
@@ -155,7 +155,7 @@ const shots = [
     await sleep(250);
   } },
   { name: 'artifact-panel', fn: async (exec) => {
-    await exec(`window.FlintTest.openProjectPage(${JSON.stringify('p-10000000-0000-4000-8000-000000000001')})`);
+    await exec(`window.FlintTest.openProjectPage(${JSON.stringify('a1000000-0000-4000-8000-000000000001')})`);
     await sleep(250);
     await exec(`(() => {
       const panel = document.querySelector('#artifacts-panel, .artifacts-panel');
@@ -166,7 +166,7 @@ const shots = [
   } },
   { name: 'chat-conversation-light', fn: async (exec) => {
     await exec(`window.FlintTest.setTheme('light')`);
-    await exec(`window.FlintTest.openProjectPage(${JSON.stringify('p-10000000-0000-4000-8000-000000000001')})`);
+    await exec(`(() => { const row = [...document.querySelectorAll('#chats-list *')].find((n) => n.children.length === 0 && /Docs heading style review/.test(n.textContent)); if (row) row.click(); return !!row; })()`);
     await sleep(400);
   }, theme: 'light' },
   { name: 'usage-light', fn: async (exec) => {

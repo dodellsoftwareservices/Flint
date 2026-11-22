@@ -90,7 +90,15 @@ async function loadStats(sizes, onPath) {
   const empty = el('div', { class: 'usage-empty', text: 'Storage stats are not available yet — this will fill in once the data service ships.' });
   sizes.appendChild(empty);
   if (!data) return;
-  const rows = [['Chats', data.chats != null ? fmtBytes(data.chats) : '—'], ['Attachments', data.attachments != null ? fmtBytes(data.attachments) : '—'], ['Usage ledger', data.usageLedger != null ? fmtBytes(data.usageLedger) : '—']];
+  // /api/data/stats → { path, chats:{count,bytes}, attachments:{bytes}, usage:{files,bytes}, skills:{count,bytes} }
+  const size = (o) => (o && typeof o.bytes === 'number' ? fmtBytes(o.bytes) : '—');
+  const plural = (n, word) => (typeof n === 'number' ? ` · ${n} ${word}${n === 1 ? '' : 's'}` : '');
+  const rows = [
+    ['Chats', size(data.chats) + plural(data.chats && data.chats.count, 'chat')],
+    ['Attachments', size(data.attachments)],
+    ['Usage ledger', size(data.usage) + plural(data.usage && data.usage.files, 'file')],
+    ['Skill library', size(data.skills) + plural(data.skills && data.skills.count, 'skill')],
+  ];
   sizes.textContent = '';
   rows.forEach(([label, value]) => {
     sizes.appendChild(el('li', { style: { display: 'flex', justifyContent: 'space-between', gap: '10px' } }, [

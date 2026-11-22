@@ -266,6 +266,10 @@ function createServer(opts = {}) {
       await chatRoutes.handleStream(req, res, store, o, editMatch[1], { editMessageId: editMatch[2] }, streamCtx);
       return;
     }
+    if (method === 'POST' && pathname === '/api/transcribe') {
+      await extras.handleTranscribe(req, res, store, o, { apiKey: resolveApiKeyFromStore(store, o), ledger: usage.ledger, getModel });
+      return;
+    }
     if (method === 'POST' && pathname === '/api/compare') {
       await extras.handleCompare(req, res, store, o, { apiKey: resolveApiKeyFromStore(store, o), ledger: usage.ledger });
       return;

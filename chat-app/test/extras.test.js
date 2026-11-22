@@ -150,3 +150,20 @@ test('keeping a compare column creates a normal chat', async () => {
   assert.deepEqual(chat.messages.map((m) => [m.role, m.content]), [['user', 'kept prompt'], ['assistant', 'kept answer']]);
   assert.equal((await ctx.api('POST', '/api/compare/keep', { content: 'x', model: plain[0] })).status, 400);
 });
+
+test('transcribe sends the audio to the model and returns its text; validates input', async () => {
+  const audio = Buffer.from('RIFF....WAVEfmt fake').toString('base64');
+  const before = ctx.mock.completions.length;
+  const ok = await ctx.api('POST', '/api/transcribe', { audioBase64: audio, format: 'wav', model: 'unlisted/audio-model' });
+  assert.equal(ok.status, 200);
+  assert.equal(typeof ok.json.text, 'string');
+  assert.ok(ok.json.text.length > 0);
+  const part = ctx.mock.completions[before].body.messages[0].content.find((p) => p.type === 'input_audio');
+  assert.deepEqual(part.input_audio, { data: audio, format: 'wav' });
+  // a listed model without audio input is refused before anything is sent
+  const refused = await ctx.api('POST', '/api/transcribe', { audioBase64: audio, format: 'wav', model: plain[0] });
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /cannot read audio/);
+  assert.equal((await ctx.api('POST', '/api/transcribe', { audioBase64: audio, format: 'ogg', model: 'x/y' })).status, 400);
+  assert.equal((await ctx.api('POST', '/api/transcribe', { format: 'wav', model: 'x/y' })).status, 400);
+});

@@ -144,7 +144,7 @@ function projectSystem(project) {
 }
 
 // Stream one model's answer, tagging every event with its model id.
-async function streamOne({ model, messages, extra, openrouterBase, apiKey, signal, emit, ledger }) {
+async function streamOne({ model, messages, extra, openrouterBase, apiKey, signal, emit, ledger, kind = 'compare' }) {
   const started = Date.now();
   let text = '';
   let usage = null;
@@ -199,7 +199,7 @@ async function streamOne({ model, messages, extra, openrouterBase, apiKey, signa
   if (ledger) {
     try {
       ledger.record({
-        kind: 'compare', chatId: null, projectId: null, model, provider: 'OpenRouter',
+        kind, chatId: null, projectId: null, model, provider: 'OpenRouter',
         promptTokens: u.prompt_tokens ?? null, completionTokens: u.completion_tokens ?? null,
         totalTokens: u.total_tokens ?? null, cost: typeof u.cost === 'number' ? u.cost : null,
         costSource: typeof u.cost === 'number' ? 'provider' : 'estimated',
@@ -257,6 +257,64 @@ async function handleCompare(req, res, store, opts, { apiKey, ledger }) {
   if (!res.writableEnded) res.end();
 }
 
+// ---------------------------------------------------------------- transcribe
+
+const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+
+// POST /api/transcribe { audioBase64, format: "wav"|"mp3", model } → { text }
+// Voice input: the browser records, converts to WAV, and an audio-capable model
+// writes the transcript. Nothing is stored.
+async function handleTranscribe(req, res, store, opts, { apiKey, ledger, getModel }) {
+  let body;
+  try {
+    body = await readJsonBody(req, 40 * 1024 * 1024);
+  } catch (err) {
+    return sendError(res, err.status || 400, err.message);
+  }
+  const model = typeof body.model === 'string' ? body.model : '';
+  const format = body.format === 'mp3' ? 'mp3' : body.format === 'wav' ? 'wav' : null;
+  const data = typeof body.audioBase64 === 'string' ? body.audioBase64 : '';
+  if (!model) return sendError(res, 400, 'model is required');
+  if (!format) return sendError(res, 400, 'format must be wav or mp3');
+  if (!data || !/^[A-Za-z0-9+/]+=*$/.test(data.slice(0, 4096))) return sendError(res, 400, 'audioBase64 is required');
+  if (Math.floor(data.length * 3 / 4) > MAX_AUDIO_BYTES) return sendError(res, 413, 'audio is too large (max 25 MB)');
+  if (!apiKey) return sendError(res, 400, 'No OpenRouter API key set');
+  const info = getModel ? await getModel(model, { openrouterBase: opts.openrouterBase, dataDir: store.dataDir }) : null;
+  if (info && !info.supportsAudio) return sendError(res, 400, `${model} cannot read audio`);
+
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 60 * 1000);
+  res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+  let text = null;
+  let error = null;
+  await streamOne({
+    model,
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Transcribe this audio verbatim. Output only the transcript.' },
+        { type: 'input_audio', input_audio: { data, format } },
+      ],
+    }],
+    extra: {},
+    openrouterBase: opts.openrouterBase,
+    apiKey,
+    signal: abort.signal,
+    ledger,
+    kind: 'transcribe',
+    emit: (event, d) => {
+      if (event === 'done') text = d.text;
+      if (event === 'error') error = d.message;
+    },
+  });
+  clearTimeout(timer);
+  if (res.writableEnded || res.destroyed) return undefined;
+  if (text === null) return sendError(res, 502, error || 'Transcription timed out');
+  const payload = JSON.stringify({ text: text.trim() });
+  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(payload) });
+  return res.end(payload);
+}
+
 function keepCompare(store, body) {
   const content = typeof body.content === 'string' ? body.content.trim() : '';
   const text = typeof body.text === 'string' ? body.text : '';
@@ -309,4 +367,4 @@ async function handleJson({ method, pathname, query, req, store }) {
   return null;
 }
 
-module.exports = { handleJson, handleCompare, search, toMarkdown };
+module.exports = { handleJson, handleCompare, handleTranscribe, search, toMarkdown };

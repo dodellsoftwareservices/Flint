@@ -30,12 +30,26 @@ export function setMode(mode, remember) {
 
   $('chat-sidebar-sections').classList.toggle('hidden', !isChat);
   $('repos-section').classList.toggle('hidden', isChat);
+  // The page rows (Skills, Connectors, Compare, Usage) and Settings belong to Chat Mode.
+  const nav = $('sidebar-nav');
+  if (nav) nav.classList.toggle('hidden', !isChat);
+  // Leaving a full page behind would leave its title in the header.
+  import('./sidebar.js').then((m) => {
+    if (typeof m.closePageView === 'function') {
+      m.closePageView();
+      $('pane-chat').classList.toggle('hidden', !isChat);
+      $('pane-swarm').classList.toggle('hidden', isChat);
+    }
+  }).catch(() => {});
   $('pane-swarm').classList.toggle('hidden', isChat);
   $('pane-chat').classList.toggle('hidden', !isChat);
   // project/skills views only exist inside chat mode; hide them while in swarm mode
   // (leaving chat mode closes them, coming back starts at the chat pane)
-  $('pane-project').classList.add('hidden');
-  $('pane-skills').classList.add('hidden');
+  // A mode change closes whatever full page was open.
+  ['pane-project', 'pane-skills', 'pane-connectors', 'pane-compare', 'pane-usage', 'pane-settings'].forEach((id) => {
+    const pane = $(id);
+    if (pane) pane.classList.add('hidden');
+  });
   const pconn = $('pane-connectors');
   if (pconn) pconn.classList.add('hidden');
 
@@ -70,8 +84,11 @@ export function setModeInitial() {
   $('repos-section').classList.toggle('hidden', mode === 'chat');
   $('pane-chat').classList.toggle('hidden', mode !== 'chat');
   $('pane-swarm').classList.toggle('hidden', mode === 'chat');
-  $('pane-project').classList.add('hidden');
-  $('pane-skills').classList.add('hidden');
+  // A mode change closes whatever full page was open.
+  ['pane-project', 'pane-skills', 'pane-connectors', 'pane-compare', 'pane-usage', 'pane-settings'].forEach((id) => {
+    const pane = $(id);
+    if (pane) pane.classList.add('hidden');
+  });
   const pconn2 = $('pane-connectors');
   if (pconn2) pconn2.classList.add('hidden');
   if (mode === 'swarm') startSwarmAutoRefresh();

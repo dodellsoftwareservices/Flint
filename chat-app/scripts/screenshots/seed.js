@@ -77,17 +77,17 @@ function seedAll(dataDir, opts = {}) {
 
   // ---------------- projects (3 groups, ~6 projects) ----------------
   const projects = [
-    { id: 'p-10000000-0000-4000-8000-000000000001', name: 'Docs site rewrite', group: 'Client work', instructions: 'You are helping with a static docs site built with Markdown. Keep answers practical, reference real files, and never invent APIs.', model: MODEL_VISION, files: [
-      { id: 'f-10000000-0000-4000-8000-000000000001', name: 'structure.md', content: '# Site structure\n\n- /getting-started\n- /api\n- /troubleshooting\n\nKeep headings sentence-case.', bytes: 100, addedAt: dayOffsetMs(19) },
+    { id: 'a1000000-0000-4000-8000-000000000001', name: 'Docs site rewrite', group: 'Client work', instructions: 'You are helping with a static docs site built with Markdown. Keep answers practical, reference real files, and never invent APIs.', model: MODEL_VISION, files: [
+      { id: 'f1000000-0000-4000-8000-000000000001', name: 'structure.md', content: '# Site structure\n\n- /getting-started\n- /api\n- /troubleshooting\n\nKeep headings sentence-case.', bytes: 100, addedAt: dayOffsetMs(19) },
     ] },
-    { id: 'p-20000000-0000-4000-8000-000000000002', name: 'Ledger migration', group: 'Client work', instructions: 'You are helping migrate a double-entry ledger from a CSV export into the new schema. Be careful with dates and currency rounding.', model: MODEL_TEXT, files: [
-      { id: 'f-20000000-0000-4000-8000-000000000001', name: 'import-notes.txt', content: 'Rows with blank memo can be merged. Amounts are in cents. Watch for the 2023-12-31 cutoff bug.', bytes: 90, addedAt: dayOffsetMs(15) },
-      { id: 'f-20000000-0000-4000-8000-000000000002', name: 'do-not-merge.md', content: 'This file is toggled off and stays out of context.', bytes: 50, addedAt: dayOffsetMs(15) },
+    { id: 'a2000000-0000-4000-8000-000000000002', name: 'Ledger migration', group: 'Client work', instructions: 'You are helping migrate a double-entry ledger from a CSV export into the new schema. Be careful with dates and currency rounding.', model: MODEL_TEXT, files: [
+      { id: 'f2000000-0000-4000-8000-000000000001', name: 'import-notes.txt', content: 'Rows with blank memo can be merged. Amounts are in cents. Watch for the 2023-12-31 cutoff bug.', bytes: 90, addedAt: dayOffsetMs(15) },
+      { id: 'f2000000-0000-4000-8000-000000000002', name: 'do-not-merge.md', content: 'This file is toggled off and stays out of context.', bytes: 50, addedAt: dayOffsetMs(15) },
     ] },
-    { id: 'p-30000000-0000-4000-8000-000000000003', name: 'Personal notes', group: 'Personal', instructions: 'You are a calm writing partner for personal notes. No marketing language.', model: MODEL_TEXT },
-    { id: 'p-40000000-0000-4000-8000-000000000004', name: 'MCP playground', group: 'Experiments', instructions: 'You are testing MCP connector tools. If a tool call fails, explain why.', model: MODEL_TOOL },
-    { id: 'p-50000000-0000-4000-8000-000000000005', name: 'PDF deep dive', group: 'Experiments', instructions: 'You summarise PDF documents attached by the user.', model: MODEL_PDF },
-    { id: 'p-60000000-0000-4000-8000-000000000006', name: 'Untitled experiments', group: '', instructions: '', model: '' },
+    { id: 'a3000000-0000-4000-8000-000000000003', name: 'Personal notes', group: 'Personal', instructions: 'You are a calm writing partner for personal notes. No marketing language.', model: MODEL_TEXT },
+    { id: 'a4000000-0000-4000-8000-000000000004', name: 'MCP playground', group: 'Experiments', instructions: 'You are testing MCP connector tools. If a tool call fails, explain why.', model: MODEL_TOOL },
+    { id: 'a5000000-0000-4000-8000-000000000005', name: 'PDF deep dive', group: 'Experiments', instructions: 'You summarise PDF documents attached by the user.', model: MODEL_PDF },
+    { id: 'a6000000-0000-4000-8000-000000000006', name: 'Untitled experiments', group: '', instructions: '', model: '' },
   ];
   const existingProjects = store.listProjects();
   if (!existingProjects.length) store.saveProjects(projects);
@@ -169,164 +169,164 @@ function seedAll(dataDir, opts = {}) {
   // ---------------- chats (~14, believable multi-turn) ----------------
   // Helper to talk to the store directly; message content is demo copy.
   writeChat(dataDir, store, {
-    id: 'c-10000000-0000-4000-8000-000000000001',
+    id: 'c1000000-0000-4000-8000-000000000001',
     projectId: projects[0].id,
     title: 'Docs heading style review',
     model: MODEL_VISION,
     messages: [
-      { id: 'm-10000000-0000-4000-8000-000000000001', role: 'user', content: 'Review the docs heading style in structure.md. Which headings break the house rules?', createdAt: dayOffsetMs(6) },
-      { id: 'm-10000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Two headings break the rule:\n\n| Heading | Rule | Fix |\n| --- | --- | --- |\n| `Getting Started` | sentence-case | `Getting started` |\n| `API Reference` | sentence-case | `API reference` |\n\nThe rest already follow the guide.', model: MODEL_VISION, createdAt: dayOffsetMs(6), usage: { prompt_tokens: 420, completion_tokens: 60, total_tokens: 480, cost: 0.00121 } },
-      { id: 'm-10000000-0000-4000-8000-000000000003', role: 'user', content: 'Apply the fixes and show me the diff.', createdAt: dayOffsetMs(6) },
-      { id: 'm-10000000-0000-4000-8000-000000000004', role: 'assistant', content: '```diff\n- # Getting Started\n+ # Getting started\n\n- ## API Reference\n+ ## API reference\n```', model: MODEL_VISION, createdAt: dayOffsetMs(6), usage: { prompt_tokens: 500, completion_tokens: 40, total_tokens: 540, cost: 0.00135 } },
+      { id: 'e1000000-0000-4000-8000-000000000001', role: 'user', content: 'Review the docs heading style in structure.md. Which headings break the house rules?', createdAt: dayOffsetMs(6) },
+      { id: 'e1000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Two headings break the rule:\n\n| Heading | Rule | Fix |\n| --- | --- | --- |\n| `Getting Started` | sentence-case | `Getting started` |\n| `API Reference` | sentence-case | `API reference` |\n\nThe rest already follow the guide.', model: MODEL_VISION, createdAt: dayOffsetMs(6), usage: { prompt_tokens: 420, completion_tokens: 60, total_tokens: 480, cost: 0.00121 } },
+      { id: 'e1000000-0000-4000-8000-000000000003', role: 'user', content: 'Apply the fixes and show me the diff.', createdAt: dayOffsetMs(6) },
+      { id: 'e1000000-0000-4000-8000-000000000004', role: 'assistant', content: '```diff\n- # Getting Started\n+ # Getting started\n\n- ## API Reference\n+ ## API reference\n```', model: MODEL_VISION, createdAt: dayOffsetMs(6), usage: { prompt_tokens: 500, completion_tokens: 40, total_tokens: 540, cost: 0.00135 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-20000000-0000-4000-8000-000000000002',
+    id: 'c2000000-0000-4000-8000-000000000002',
     projectId: projects[0].id,
     title: 'Sidebar nav wording',
     model: MODEL_TEXT,
     messages: [
-      { id: 'm-20000000-0000-4000-8000-000000000001', role: 'user', content: 'Shorten "Documentation site configuration" to something scannable.', createdAt: dayOffsetMs(5) },
-      { id: 'm-20000000-0000-4000-8000-000000000002', role: 'assistant', content: '"Site config" keeps the meaning and fits one line at 240px.', model: MODEL_TEXT, createdAt: dayOffsetMs(5), usage: { prompt_tokens: 120, completion_tokens: 18, total_tokens: 138, cost: 0 } },
+      { id: 'e2000000-0000-4000-8000-000000000001', role: 'user', content: 'Shorten "Documentation site configuration" to something scannable.', createdAt: dayOffsetMs(5) },
+      { id: 'e2000000-0000-4000-8000-000000000002', role: 'assistant', content: '"Site config" keeps the meaning and fits one line at 240px.', model: MODEL_TEXT, createdAt: dayOffsetMs(5), usage: { prompt_tokens: 120, completion_tokens: 18, total_tokens: 138, cost: 0 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-30000000-0000-4000-8000-000000000003',
+    id: 'c3000000-0000-4000-8000-000000000003',
     projectId: projects[1].id,
     title: 'Ledger rounding bug hunt',
     model: MODEL_TEXT,
     messages: [
-      { id: 'm-30000000-0000-4000-8000-000000000001', role: 'user', content: 'The import produces totals that are off by a few cents. What should I check?', createdAt: dayOffsetMs(4) },
-      { id: 'm-30000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Check three things in order:\n\n1. Amounts stored as cents but summed as dollars anywhere.\n2. The 2023-12-31 cutoff bug from import-notes.txt — midnight rows land in the wrong day.\n3. Rows merged by blank memo are dropped twice.\n\nThe second one matches your description: a few cents is exactly what a timezone-shifted row looks like.', model: MODEL_TEXT, createdAt: dayOffsetMs(4), usage: { prompt_tokens: 300, completion_tokens: 85, total_tokens: 385, cost: 0 } },
+      { id: 'e3000000-0000-4000-8000-000000000001', role: 'user', content: 'The import produces totals that are off by a few cents. What should I check?', createdAt: dayOffsetMs(4) },
+      { id: 'e3000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Check three things in order:\n\n1. Amounts stored as cents but summed as dollars anywhere.\n2. The 2023-12-31 cutoff bug from import-notes.txt — midnight rows land in the wrong day.\n3. Rows merged by blank memo are dropped twice.\n\nThe second one matches your description: a few cents is exactly what a timezone-shifted row looks like.', model: MODEL_TEXT, createdAt: dayOffsetMs(4), usage: { prompt_tokens: 300, completion_tokens: 85, total_tokens: 385, cost: 0 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-40000000-0000-4000-8000-000000000004',
+    id: 'c4000000-0000-4000-8000-000000000004',
     projectId: projects[1].id,
     title: 'Export format decision',
     model: MODEL_VISION,
     messages: [
-      { id: 'm-40000000-0000-4000-8000-000000000001', role: 'user', content: 'CSV or JSON for the ledger export?', createdAt: dayOffsetMs(3) },
-      { id: 'm-40000000-0000-4000-8000-000000000002', role: 'assistant', content: 'JSON if the consumer is code, CSV if a human opens it in Numbers. You already have both in the spec — keep both.', model: MODEL_VISION, createdAt: dayOffsetMs(3), usage: { prompt_tokens: 180, completion_tokens: 30, total_tokens: 210, cost: 0.00053 } },
+      { id: 'e4000000-0000-4000-8000-000000000001', role: 'user', content: 'CSV or JSON for the ledger export?', createdAt: dayOffsetMs(3) },
+      { id: 'e4000000-0000-4000-8000-000000000002', role: 'assistant', content: 'JSON if the consumer is code, CSV if a human opens it in Numbers. You already have both in the spec — keep both.', model: MODEL_VISION, createdAt: dayOffsetMs(3), usage: { prompt_tokens: 180, completion_tokens: 30, total_tokens: 210, cost: 0.00053 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-50000000-0000-4000-8000-000000000005',
+    id: 'c5000000-0000-4000-8000-000000000005',
     projectId: projects[2].id,
     title: 'Weekly planning note',
     model: MODEL_TEXT,
     messages: [
-      { id: 'm-50000000-0000-4000-8000-000000000001', role: 'user', content: 'Help me turn these notes into next week\'s plan: finish ledger migration, review docs PR, one deep-work block for the MCP demo.', createdAt: dayOffsetMs(8) },
-      { id: 'm-50000000-0000-4000-8000-000000000002', role: 'assistant', content: 'A workable Tuesday-to-Thursday split:\n\n- Tue: ledger migration (blocked on the rounding fix)\n- Wed: docs PR review, then MCP demo prep\n- Thu: deep-work block for the MCP demo, no meetings\n\nShuffle the deep-work block earlier if Tuesday stays blocked.', model: MODEL_TEXT, createdAt: dayOffsetMs(8), usage: { prompt_tokens: 140, completion_tokens: 55, total_tokens: 195, cost: 0 } },
+      { id: 'e5000000-0000-4000-8000-000000000001', role: 'user', content: 'Help me turn these notes into next week\'s plan: finish ledger migration, review docs PR, one deep-work block for the MCP demo.', createdAt: dayOffsetMs(8) },
+      { id: 'e5000000-0000-4000-8000-000000000002', role: 'assistant', content: 'A workable Tuesday-to-Thursday split:\n\n- Tue: ledger migration (blocked on the rounding fix)\n- Wed: docs PR review, then MCP demo prep\n- Thu: deep-work block for the MCP demo, no meetings\n\nShuffle the deep-work block earlier if Tuesday stays blocked.', model: MODEL_TEXT, createdAt: dayOffsetMs(8), usage: { prompt_tokens: 140, completion_tokens: 55, total_tokens: 195, cost: 0 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-60000000-0000-4000-8000-000000000006',
+    id: 'c6000000-0000-4000-8000-000000000006',
     projectId: projects[3].id,
     title: 'MCP echo tool test',
     model: MODEL_MCP,
     connectors: [],
     messages: [
-      { id: 'm-60000000-0000-4000-8000-000000000001', role: 'user', content: 'Call the echo tool with the text "hello from flint".', createdAt: dayOffsetMs(2) },
-      { id: 'm-60000000-0000-4000-8000-000000000002', role: 'assistant', content: 'I called `mcp__filesystem_mcp_demo__echo` with `{"text": "hello from flint"}` and it replied with the same text back.', model: MODEL_MCP, createdAt: dayOffsetMs(2), toolCalls: [{ id: 'call-seed-1', name: 'mcp__filesystem_mcp_demo__echo', arguments: { text: 'hello from flint' }, ok: true, summary: 'echo: hello from flint', ms: 12, connector: 'Filesystem MCP (demo)', tool: 'echo' }], usage: { prompt_tokens: 220, completion_tokens: 45, total_tokens: 265, cost: 0 } },
+      { id: 'e6000000-0000-4000-8000-000000000001', role: 'user', content: 'Call the echo tool with the text "hello from flint".', createdAt: dayOffsetMs(2) },
+      { id: 'e6000000-0000-4000-8000-000000000002', role: 'assistant', content: 'I called `mcp__filesystem_mcp_demo__echo` with `{"text": "hello from flint"}` and it replied with the same text back.', model: MODEL_MCP, createdAt: dayOffsetMs(2), toolCalls: [{ id: 'call-seed-1', name: 'mcp__filesystem_mcp_demo__echo', arguments: { text: 'hello from flint' }, ok: true, summary: 'echo: hello from flint', ms: 12, connector: 'Filesystem MCP (demo)', tool: 'echo' }], usage: { prompt_tokens: 220, completion_tokens: 45, total_tokens: 265, cost: 0 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-70000000-0000-4000-8000-000000000007',
+    id: 'c7000000-0000-4000-8000-000000000007',
     projectId: projects[3].id,
     title: 'Tool approval flow demo',
     model: MODEL_MCP,
     messages: [
-      { id: 'm-70000000-0000-4000-8000-000000000001', role: 'user', content: 'Show me the approval gate — call the echo tool again.', createdAt: dayOffsetMs(1) },
-      { id: 'm-70000000-0000-4000-8000-000000000002', role: 'assistant', content: 'The approval card appeared with "Allow once", "Always allow in this chat" and "Deny". Once you allowed it, the call ran and the row turned green.', model: MODEL_MCP, createdAt: dayOffsetMs(1), toolCalls: [{ id: 'call-seed-2', name: 'mcp__filesystem_mcp_demo__echo', arguments: { text: 'again' }, ok: true, summary: 'echo: again', ms: 9, connector: 'Filesystem MCP (demo)', tool: 'echo' }], usage: { prompt_tokens: 200, completion_tokens: 40, total_tokens: 240, cost: 0 } },
+      { id: 'e7000000-0000-4000-8000-000000000001', role: 'user', content: 'Show me the approval gate — call the echo tool again.', createdAt: dayOffsetMs(1) },
+      { id: 'e7000000-0000-4000-8000-000000000002', role: 'assistant', content: 'The approval card appeared with "Allow once", "Always allow in this chat" and "Deny". Once you allowed it, the call ran and the row turned green.', model: MODEL_MCP, createdAt: dayOffsetMs(1), toolCalls: [{ id: 'call-seed-2', name: 'mcp__filesystem_mcp_demo__echo', arguments: { text: 'again' }, ok: true, summary: 'echo: again', ms: 9, connector: 'Filesystem MCP (demo)', tool: 'echo' }], usage: { prompt_tokens: 200, completion_tokens: 40, total_tokens: 240, cost: 0 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-80000000-0000-4000-8000-000000000008',
+    id: 'c8000000-0000-4000-8000-000000000008',
     projectId: projects[4].id,
     title: 'PDF summarisation test',
     model: MODEL_PDF,
     messages: [
-      { id: 'm-80000000-0000-4000-8000-000000000001', role: 'user', content: 'Summarise the attached spec.', createdAt: dayOffsetMs(21), attachments: [] },
-      { id: 'm-80000000-0000-4000-8000-000000000002', role: 'assistant', content: 'The attachment is a one-page spec. Three takeaways: always bind 127.0.0.1, reject foreign Host headers, and cap JSON bodies at 5 MB.', model: MODEL_PDF, createdAt: dayOffsetMs(21), usage: { prompt_tokens: 900, completion_tokens: 60, total_tokens: 960, cost: 0 } },
+      { id: 'e8000000-0000-4000-8000-000000000001', role: 'user', content: 'Summarise the attached spec.', createdAt: dayOffsetMs(21), attachments: [] },
+      { id: 'e8000000-0000-4000-8000-000000000002', role: 'assistant', content: 'The attachment is a one-page spec. Three takeaways: always bind 127.0.0.1, reject foreign Host headers, and cap JSON bodies at 5 MB.', model: MODEL_PDF, createdAt: dayOffsetMs(21), usage: { prompt_tokens: 900, completion_tokens: 60, total_tokens: 960, cost: 0 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-90000000-0000-4000-8000-000000000009',
+    id: 'c9000000-0000-4000-8000-000000000009',
     projectId: null,
     title: 'Quick question',
     model: MODEL_TEXT,
     messages: [
-      { id: 'm-90000000-0000-4000-8000-000000000001', role: 'user', content: 'What is the difference between MCP Streamable HTTP and stdio transports?', createdAt: dayOffsetMs(10) },
-      { id: 'm-90000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Streamable HTTP is a remote server you POST JSON-RPC to; stdio is a local child process speaking the same protocol over stdin/stdout. Stdio keeps secrets in the child\'s environment and is killed when idle for 10 minutes.', model: MODEL_TEXT, createdAt: dayOffsetMs(10), usage: { prompt_tokens: 90, completion_tokens: 70, total_tokens: 160, cost: 0 } },
+      { id: 'e9000000-0000-4000-8000-000000000001', role: 'user', content: 'What is the difference between MCP Streamable HTTP and stdio transports?', createdAt: dayOffsetMs(10) },
+      { id: 'e9000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Streamable HTTP is a remote server you POST JSON-RPC to; stdio is a local child process speaking the same protocol over stdin/stdout. Stdio keeps secrets in the child\'s environment and is killed when idle for 10 minutes.', model: MODEL_TEXT, createdAt: dayOffsetMs(10), usage: { prompt_tokens: 90, completion_tokens: 70, total_tokens: 160, cost: 0 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-a0000000-0000-4000-8000-00000000000a',
+    id: 'ca000000-0000-4000-8000-00000000000a',
     projectId: null,
     title: 'Free model vs paid model',
     model: MODEL_TEXT,
     messages: [
-      { id: 'm-a0000000-0000-4000-8000-000000000001', role: 'user', content: 'When should I pick a paid model over the free one?', createdAt: dayOffsetMs(12) },
-      { id: 'm-a0000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Use the free model for drafts, rewrites and parsing; use a paid model for code reviews, long reasoning chains, and anything where a wrong answer costs more than the tokens.', model: MODEL_TEXT, createdAt: dayOffsetMs(12), usage: { prompt_tokens: 100, completion_tokens: 65, total_tokens: 165, cost: 0 } },
+      { id: 'ea000000-0000-4000-8000-000000000001', role: 'user', content: 'When should I pick a paid model over the free one?', createdAt: dayOffsetMs(12) },
+      { id: 'ea000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Use the free model for drafts, rewrites and parsing; use a paid model for code reviews, long reasoning chains, and anything where a wrong answer costs more than the tokens.', model: MODEL_TEXT, createdAt: dayOffsetMs(12), usage: { prompt_tokens: 100, completion_tokens: 65, total_tokens: 165, cost: 0 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-b0000000-0000-4000-8000-00000000000b',
+    id: 'cb000000-0000-4000-8000-00000000000b',
     projectId: null,
     title: 'Budget check',
     model: MODEL_PAID,
     messages: [
-      { id: 'm-b0000000-0000-4000-8000-000000000001', role: 'user', content: 'Estimate the monthly cost of 200 requests/day with the paid model.', createdAt: dayOffsetMs(14) },
-      { id: 'm-b0000000-0000-4000-8000-000000000002', role: 'assistant', content: 'At 600 tokens per request, 200/day is about 3.6M tokens/month. The Usage dashboard\'s budget card can track this: set US$20 and watch the meter.', model: MODEL_PAID, createdAt: dayOffsetMs(14), usage: { prompt_tokens: 60, completion_tokens: 80, total_tokens: 140, cost: 0.0021 } },
+      { id: 'eb000000-0000-4000-8000-000000000001', role: 'user', content: 'Estimate the monthly cost of 200 requests/day with the paid model.', createdAt: dayOffsetMs(14) },
+      { id: 'eb000000-0000-4000-8000-000000000002', role: 'assistant', content: 'At 600 tokens per request, 200/day is about 3.6M tokens/month. The Usage dashboard\'s budget card can track this: set US$20 and watch the meter.', model: MODEL_PAID, createdAt: dayOffsetMs(14), usage: { prompt_tokens: 60, completion_tokens: 80, total_tokens: 140, cost: 0.0021 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-c0000000-0000-4000-8000-00000000000c',
+    id: 'cc000000-0000-4000-8000-00000000000c',
     projectId: projects[0].id,
     title: 'Docs build pipeline',
     model: MODEL_VISION,
     starred: true,
     messages: [
-      { id: 'm-c0000000-0000-4000-8000-000000000001', role: 'user', content: 'Walk me through adding a broken-link check to the docs build.', createdAt: dayOffsetMs(7) },
-      { id: 'm-c0000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Add a typed-check step:\n\n```yaml\n- name: Check links\n  run: npx lychee public --format markdown\n```\n\nRun it on pull_request paths `chat-app/**` so docs PRs are the only ones that pay the cost.', model: MODEL_VISION, createdAt: dayOffsetMs(7), usage: { prompt_tokens: 240, completion_tokens: 50, total_tokens: 290, cost: 0.00073 } },
+      { id: 'ec000000-0000-4000-8000-000000000001', role: 'user', content: 'Walk me through adding a broken-link check to the docs build.', createdAt: dayOffsetMs(7) },
+      { id: 'ec000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Add a typed-check step:\n\n```yaml\n- name: Check links\n  run: npx lychee public --format markdown\n```\n\nRun it on pull_request paths `chat-app/**` so docs PRs are the only ones that pay the cost.', model: MODEL_VISION, createdAt: dayOffsetMs(7), usage: { prompt_tokens: 240, completion_tokens: 50, total_tokens: 290, cost: 0.00073 } },
     ],
   });
 
   writeChat(dataDir, store, {
-    id: 'c-d0000000-0000-4000-8000-00000000000d',
+    id: 'cd000000-0000-4000-8000-00000000000d',
     projectId: projects[1].id,
     title: 'Ledger migration plan',
     model: MODEL_VISION,
     messages: [
-      { id: 'm-d0000000-0000-4000-8000-000000000001', role: 'user', content: 'Draft the migration plan in three phases.', createdAt: dayOffsetMs(2) },
-      { id: 'm-d0000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Plan:\n\n1. **Validate** — dry-run import, compare totals to the CSV.\n2. **Backfill** — double-entry rows for the missing period.\n3. **Cut over** — freeze writes, import, reconcile, flip the flag.\n\nPhase 1 catches the rounding bug before anything touches production.', model: MODEL_VISION, createdAt: dayOffsetMs(2), usage: { prompt_tokens: 200, completion_tokens: 70, total_tokens: 270, cost: 0.00068 } },
+      { id: 'ed000000-0000-4000-8000-000000000001', role: 'user', content: 'Draft the migration plan in three phases.', createdAt: dayOffsetMs(2) },
+      { id: 'ed000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Plan:\n\n1. **Validate** — dry-run import, compare totals to the CSV.\n2. **Backfill** — double-entry rows for the missing period.\n3. **Cut over** — freeze writes, import, reconcile, flip the flag.\n\nPhase 1 catches the rounding bug before anything touches production.', model: MODEL_VISION, createdAt: dayOffsetMs(2), usage: { prompt_tokens: 200, completion_tokens: 70, total_tokens: 270, cost: 0.00068 } },
     ],
   });
 
   // A chat that exercises branch metadata (alternate history) for realism.
   writeChat(dataDir, store, {
-    id: 'c-e0000000-0000-4000-8000-00000000000e',
+    id: 'ce000000-0000-4000-8000-00000000000e',
     projectId: null,
     title: 'Branch demo',
     model: MODEL_TEXT,
     messages: [
-      { id: 'm-e0000000-0000-4000-8000-000000000001', role: 'user', content: 'Draft a release note for v0.1.0.', createdAt: dayOffsetMs(1) },
-      { id: 'm-e0000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Release note: "Flint Chat 0.1.0 brings streaming chat, projects, skills and connectors to your Mac."', model: MODEL_TEXT, createdAt: dayOffsetMs(1), usage: { prompt_tokens: 80, completion_tokens: 30, total_tokens: 110, cost: 0 } },
+      { id: 'ee000000-0000-4000-8000-000000000001', role: 'user', content: 'Draft a release note for v0.1.0.', createdAt: dayOffsetMs(1) },
+      { id: 'ee000000-0000-4000-8000-000000000002', role: 'assistant', content: 'Release note: "Flint Chat 0.1.0 brings streaming chat, projects, skills and connectors to your Mac."', model: MODEL_TEXT, createdAt: dayOffsetMs(1), usage: { prompt_tokens: 80, completion_tokens: 30, total_tokens: 110, cost: 0 } },
     ],
-    branches: [{ id: 'b-e0000000-0000-4000-8000-000000000001', at: dayOffsetMs(1), fromMessageId: 'm-e0000000-0000-4000-8000-000000000001', messages: [
-      { id: 'm-e0000000-0000-4000-8000-000000000099', role: 'assistant', content: 'Draft: "v0.1.0 — chat with any OpenRouter model, organise chats into projects, load skills, and connect MCP servers."', model: MODEL_TEXT, createdAt: dayOffsetMs(1) },
+    branches: [{ id: 'be000000-0000-4000-8000-000000000001', at: dayOffsetMs(1), fromMessageId: 'ee000000-0000-4000-8000-000000000001', messages: [
+      { id: 'ee000000-0000-4000-8000-000000000099', role: 'assistant', content: 'Draft: "v0.1.0 — chat with any OpenRouter model, organise chats into projects, load skills, and connect MCP servers."', model: MODEL_TEXT, createdAt: dayOffsetMs(1) },
     ] }],
   });
 

@@ -133,6 +133,17 @@ function startMockOpenRouter() {
     }
     requests.push(record);
 
+    // Account endpoints (synthetic numbers) so the account card has data.
+    if (req.method === 'GET' && url.pathname === '/key') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ data: { label: 'sk-or-v1-demo…e2e', is_free_tier: false, limit: 50, limit_remaining: 37.42, usage: 12.58, usage_daily: 0.41, usage_weekly: 2.96, usage_monthly: 9.13, rate_limit: { requests: 200, interval: '10s' } } }));
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/credits') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ data: { total_credits: 60, total_usage: 12.58 } }));
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/models') {
       const body = JSON.stringify({ data: MODELS });
       res.writeHead(200, { 'Content-Type': 'application/json' });

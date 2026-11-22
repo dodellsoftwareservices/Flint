@@ -70,8 +70,9 @@ function stats(dataDir) {
   const libraryBytes = librarySkills.reduce((sum, s) => sum + (s.bytes || 0), 0);
 
   return {
+    path: dataDir,
     chats: { count: chats.length, bytes: chatBytes },
-    attachments: { count: undefined, bytes: attachmentBytes },
+    attachments: { bytes: attachmentBytes },
     usage: { files: usageFiles, bytes: usageBytes },
     skills: { count: librarySkills.length, bytes: libraryBytes },
   };

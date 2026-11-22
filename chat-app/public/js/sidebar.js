@@ -49,7 +49,12 @@ export function renderProjects() {
   (state.chats || []).forEach((c) => {
     if (c.projectId) counts[c.projectId] = (counts[c.projectId] || 0) + 1;
   });
-  const chatCountFor = (pid) => counts[pid] || 0;
+  // Prefer the server's per-project count: state.chats only holds the chats of
+  // the scope currently listed, so counting it undercounts other projects.
+  const chatCountFor = (pid) => {
+    const pr = (state.projects || []).find((x) => x.id === pid);
+    return pr && typeof pr.chatCount === 'number' ? pr.chatCount : (counts[pid] || 0);
+  };
 
   // Order: "All chats" row first, then ungrouped projects, then each group.
   const groups = new Map();
@@ -63,7 +68,7 @@ export function renderProjects() {
       ungrouped.push(p);
     }
   });
-  ungrouped.forEach((p) => wrap.appendChild(projectItem(p, chatCountFor(p.id))));
+  ungrouped.forEach((p) => wrap.appendChild(projectItem(p, chatCountFor)));
   groups.forEach((plist, g) => appendProjectGroup(wrap, plist, g, chatCountFor));
   syncActiveState();
 }

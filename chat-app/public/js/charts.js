@@ -93,7 +93,15 @@ export function barChart({ data, format, height = 180, summary, periodLabel }) {
   const PAD = 4;
   const plotW = 1000 - LAB - PAD;
   const plotH = height - 14;
-  const max = Math.max(1, ...items.map((d) => d.value));
+  // Scale to the data. (A floor of 1 flattened sub-dollar spend into invisible bars.)
+  const peak = Math.max(0, ...items.map((d) => d.value));
+  const niceMax = (v) => {
+    if (!(v > 0)) return 1;
+    const pow = Math.pow(10, Math.floor(Math.log10(v)));
+    const unit = v / pow;
+    return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 5 ? 5 : 10) * pow;
+  };
+  const max = niceMax(peak);
   const fmt = format || ((v) => String(v));
 
   // 3–4 gridlines (0, 1/3, 2/3, 1 of max)
@@ -150,7 +158,7 @@ export function hBarList({ data, format, maxValue, labelClass }) {
   ul.className = 'hbar-list';
   const items = (data || []).filter((d) => d && d.label != null);
   if (!items.length) return ul;
-  const max = maxValue || Math.max(1, ...items.map((d) => Math.max(0, Number(d.value) || 0)));
+  const max = maxValue || Math.max(1e-9, ...items.map((d) => Math.max(0, Number(d.value) || 0)));
   items.forEach((d) => {
     const li = document.createElement('li');
     li.className = 'hbar-item';
@@ -221,7 +229,7 @@ export function sparkline({ data, width = 220, height = 40, format }) {
   });
   const values = (data || []).map((d) => Number(d && d.value) || 0);
   if (!values.length) return svg;
-  const max = Math.max(1, ...values);
+  const max = Math.max(1e-9, ...values);
   const n = values.length;
   const pts = values.map((v, i) => {
     const x = n === 1 ? width / 2 : (i / (n - 1)) * (width - 4) + 2;

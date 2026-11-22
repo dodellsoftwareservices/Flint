@@ -190,7 +190,7 @@ function renderPage() {
   hostBody.textContent = '';
   // shared page header (title + one-line description); the date-range and
   // filters above stay as the action row.
-  hostBody.appendChild(pageHeader('Usage', 'Tokens, spend and requests across chats — grouped by model and project.', null));
+  // The toolbar above already carries the page title and description.
   if (unavailable || !summaryData) {
     $('usage-toolbar') && $('usage-toolbar').classList.add('usage-hidden');
     const uv = document.querySelector('#pane-usage .usage-view');
@@ -207,15 +207,20 @@ function renderPage() {
   if (tb) tb.classList.remove('usage-hidden');
   const uv = document.querySelector('#pane-usage .usage-view');
   if (uv) uv.classList.remove('usage-unavailable');
-  const wrap = el('div', { class: 'usage-anchor', id: 'usage-account-host' });
-  wrap.appendChild(renderKpiRow());
-  wrap.appendChild(renderBudgetSection());
-  wrap.appendChild(renderAccountCard());
-  wrap.appendChild(renderOverviewRow());
-  wrap.appendChild(renderTablesRow());
-  wrap.appendChild(renderTopChatsCard());
-  wrap.appendChild(renderEventsCard());
+  const wrap = el('div', { class: 'usage-anchor', id: 'usage-sections' });
+  // Some sections build and return an element; the account and events cards
+  // instead fill a host element on their own (they load data asynchronously).
+  const add = (node) => { if (node instanceof Node) wrap.appendChild(node); };
+  add(renderKpiRow());
+  add(renderBudgetSection());
+  if (!$('usage-account')) wrap.appendChild(el('div', { id: 'usage-account', class: 'usage-anchor' }));
+  add(renderOverviewRow());
+  add(renderTablesRow());
+  add(renderTopChatsCard());
   hostBody.appendChild(wrap);
+  if (!$('usage-events')) hostBody.appendChild(el('div', { id: 'usage-events', class: 'usage-anchor' }));
+  void renderAccountCard();
+  renderEventsCard();
   $('usage-filter-bar').classList.remove('hidden');
   renderFiltersChanged();
 }
@@ -381,7 +386,7 @@ function renderKpiRow() {
   const goodDown = true;
 
   const spendVal = el('span', { class: 'kpi-value num', text: fmtMoney(t.cost) });
-  row.appendChild(kpiTile('Spend', spendVal, 'budget ' + budgetBlurb(), deltaHtml(t.cost, p.cost, { goodDown }), { goodDown }));
+  row.appendChild(kpiTile('Spend', spendVal, budgetBlurb(), deltaHtml(t.cost, p.cost, { goodDown }), { goodDown }));
 
   const reqVal = el('span', { class: 'kpi-value num', text: fmtTokens(t.requests) });
   row.appendChild(kpiTile('Requests', reqVal, t.errors ? (t.errors + ' errors') : 'all successful', deltaHtml(t.requests, p.requests)));
@@ -392,15 +397,15 @@ function renderKpiRow() {
     deltaHtml(t.totalTokens, p.totalTokens)));
 
   const avgVal = el('span', { class: 'kpi-value num', text: fmtMs(t.avgMs) });
-  const sub = el('span', { class: 'kpi-sub', text: 'time to first token ' + fmtMs(t.avgTtftMs) });
+  const sub = 'time to first token ' + fmtMs(t.avgTtftMs);
   row.appendChild(kpiTile('Avg response time', avgVal, sub, deltaHtml(t.avgMs, p.avgMs, { goodDown }), { goodDown }));
   return row;
 }
 
 function budgetBlurb() {
   const b = (summaryData && summaryData.budget) || {};
-  if (b.monthlyUsd == null) return 'no monthly budget set';
-  return fmtMoney(b.spentThisMonth) + ' of ' + fmtMoney(b.monthlyUsd);
+  if (b.monthlyUsd == null) return 'No monthly budget set';
+  return fmtMoney(b.spentThisMonth) + ' of ' + fmtMoney(b.monthlyUsd) + ' this month';
 }
 
 /* ---------------- budget card ---------------- */
@@ -412,7 +417,7 @@ function renderBudgetSection() {
   head.appendChild(el('h3', { text: 'Monthly budget' }));
   const chip = el('span', { class: 'budget-state ' + (b.state || 'ok') });
   chip.textContent = b.state === 'warn' ? 'approaching limit' : b.state === 'over' ? 'over budget' : 'on track';
-  head.appendChild(chip);
+  if (b.monthlyUsd != null) head.appendChild(chip); // no state to report without a budget
   card.appendChild(head);
   if (b.monthlyUsd == null) {
     card.appendChild(el('p', { class: 'usage-empty', text: 'No monthly budget set yet — set one in Settings → Usage & budget.' }));
