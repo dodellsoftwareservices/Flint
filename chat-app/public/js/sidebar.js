@@ -401,6 +401,7 @@ function toggleStar(chat, starBtnEl) {
 /* ---------- open / new / rename ---------- */
 
 export async function openChat(chatId, opts = {}) {
+  document.dispatchEvent(new Event('flint:close-popovers'));
   const { scrollToMessageId, flashMessageId } = opts;
   try {
     const data = await api('/api/chats/' + chatId);
@@ -428,6 +429,7 @@ export async function openChat(chatId, opts = {}) {
 }
 
 export async function newChat() {
+  document.dispatchEvent(new Event('flint:close-popovers'));
   try {
     const data = await api('/api/chats', jsonOpts('POST', {
       projectId: state.selectedProjectId || undefined

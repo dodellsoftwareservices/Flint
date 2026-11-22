@@ -7,6 +7,8 @@ import { currentRepo, startSwarmAutoRefresh, stopSwarmAutoRefresh } from './swar
 
 export function setMode(mode, remember) {
   const isChat = mode === 'chat';
+  // leaving a view: close any popovers/model menu so stale context doesn't linger
+  document.dispatchEvent(new Event('flint:close-popovers'));
   if (remember) {
     try { localStorage.setItem('flint.mode', mode); } catch (e) { /* ignore */ }
   }

@@ -39,7 +39,6 @@ const { streamCompletion } = require('./openrouter');
 const TOOL_RESULT_CAP = 30000;
 const MAX_ROUNDS = 8;
 const SUMMARY_CAP = 300;
-
 function sumUsage(list) {
   const out = {};
   for (const u of list) {
@@ -133,10 +132,17 @@ function readUpstream(response, { signal, onEvent }) {
  * Runs the loop. Never throws for tool errors or bad JSON — those become tool
  * results. Can only reject on upstream connection failures or abort.
  */
-async function runToolLoop({ model, messages, tools, executeTool, signal, emit, openrouterBase, apiKey }) {
+async function runToolLoop({ model, messages, tools, executeTool, signal, emit, openrouterBase, apiKey, _conn, _streamConn, _streamOpenRouter }) {
   const log = (event, data) => {
     if (typeof emit === 'function') emit(event, data);
   };
+
+  // When the caller supplies a connector streaming function (C2), use it
+  // instead of OpenRouter: no usage:{include:true}, no X-Title, no OR key.
+  const isConn = typeof _streamConn === 'function' && _conn;
+  const callStream = isConn
+    ? (body, sig) => _streamConn({ connector: _conn, modelId: model, body, signal: sig })
+    : (body, sig) => streamCompletion({ openrouterBase, apiKey, body, signal: sig });
 
   const upstreamMessages = messages.map((m) => ({ role: m.role, content: m.content }));
 
@@ -161,13 +167,13 @@ async function runToolLoop({ model, messages, tools, executeTool, signal, emit, 
       model,
       messages: msgs,
       stream: true,
-      usage: { include: true },
+      ...(isConn ? {} : { usage: { include: true } }),
       ...(tools && tools.length ? { tools } : {}),
       ...opts,
     };
     let res;
     try {
-      res = await streamCompletion({ openrouterBase, apiKey, body, signal });
+      res = await callStream(body, signal);
     } catch (err) {
       if (signal && signal.aborted) return null;
       throw err;
@@ -288,6 +294,8 @@ async function runToolLoop({ model, messages, tools, executeTool, signal, emit, 
       const started = Date.now();
       let result;
       let ok = true;
+      let denied = false;
+      let extra = null;
       if (!parsed.ok) {
         result = { error: `invalid arguments: ${cut(String(rawArgs), 200)}` };
         ok = false;
@@ -301,6 +309,8 @@ async function runToolLoop({ model, messages, tools, executeTool, signal, emit, 
       }
       if (result && typeof result === 'object' && 'ok' in result) {
         ok = result.ok !== false;
+        if (result.denied === true) denied = true;
+        if (result.extra) extra = result.extra;
         result = result.content;
       } else if (result && typeof result === 'object' && 'error' in result) {
         ok = false;
@@ -317,6 +327,8 @@ async function runToolLoop({ model, messages, tools, executeTool, signal, emit, 
         summary,
         ms,
       };
+      if (denied) toolCallRecord.denied = true;
+      if (extra) toolCallRecord.extra = extra;
       toolCallsAll.push(toolCallRecord);
       log('tool_result', { id, name, ok, summary, ms });
       current.push({ role: 'tool', tool_call_id: id, content });

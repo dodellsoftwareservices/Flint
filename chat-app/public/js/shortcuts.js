@@ -86,7 +86,7 @@ function focusComposer() {
   ta.focus();
 }
 
-function closeAllPopovers() {
+export function closeAllPopovers() {
   const hidden = ['model-popover', 'attach-menu', 'context-popover', 'params-popover'];
   hidden.forEach((id) => {
     const el = $(id);
@@ -96,6 +96,10 @@ function closeAllPopovers() {
   if (retry) retry.remove();
   import('./chatMenu.js').then((m) => m.closeChatMenu()).catch(() => {});
 }
+
+/* listen for a page/mode switch anywhere in the app: when a view opens or
+   the mode changes, popovers from the previous view must not linger. */
+document.addEventListener('flint:close-popovers', closeAllPopovers);
 
 /* ---------------- shortcuts sheet ---------------- */
 

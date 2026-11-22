@@ -1,0 +1,52 @@
+name: flint-chat
+
+on:
+  push:
+    paths:
+      - 'chat-app/**'
+  pull_request:
+    paths:
+      - 'chat-app/**'
+
+jobs:
+  test:
+    name: unit tests (macos, Node 24)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: chat-app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit and API tests
+        run: node --test "test/*.test.js"
+
+  syntax:
+    name: syntax-check public/js (ES modules)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: chat-app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Syntax-check every file in public/js as an ES module
+        run: |
+          for f in $(find public/js -name '*.js' -type f); do
+            node --input-type=module --check < "$f"
+          done

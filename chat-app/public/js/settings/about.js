@@ -12,7 +12,7 @@ export async function renderSection(ctx) {
   card.appendChild(el('h3', { text: 'Flint Chat' }));
   card.appendChild(el('p', { class: 'card-desc', text: 'A local-first chat app with skills, connectors, compare mode and a full usage dashboard.' }));
 
-  const versionRow = settingRow('Version', el('span', { class: 'mono-value num', text: ctx.state.settings.version || '0.0.0' }));
+  const versionRow = settingRow('Version', el('span', { class: 'mono-value num', id: 'set-about-version', text: ctx.state.settings.version || '0.0.0' }));
   card.appendChild(versionRow);
 
   const licenceRow = settingRow('Licence', el('span', { class: 'mono-value', text: ctx.state.settings.licence || 'MIT' }));
@@ -27,7 +27,21 @@ export async function renderSection(ctx) {
   section.appendChild(card);
 
   loadBuild(card);
+  loadVersion(card);
   return section;
+}
+
+/** Ask the desktop shell for its real version (falls back to the static one). */
+function loadVersion(card) {
+  const n = window.flintNative;
+  if (n && typeof n.getVersion === 'function') {
+    try {
+      Promise.resolve(n.getVersion()).then((v) => {
+        const el0 = document.getElementById('set-about-version');
+        if (el0 && v) el0.textContent = String(v);
+      }).catch(() => {});
+    } catch (e) { /* keep placeholder */ }
+  }
 }
 
 function settingRow(label, control) {

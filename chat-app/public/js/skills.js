@@ -48,11 +48,17 @@ export function getSourceLabel(source) {
   return s ? (s.label || s.path || source) : source;
 }
 
+/** Latest sources array from GET /api/skills (path, label, kind, count). */
+export function getSources() {
+  return (skillsCache.sources || []).slice();
+}
+
 /* ============================================================
    SKILLS PAGE (opens in the main pane, like the project view)
    ============================================================ */
 
 export async function openSkillsPage() {
+  document.dispatchEvent(new Event('flint:close-popovers'));
   $('pane-skills').classList.remove('hidden');
   $('pane-chat').classList.add('hidden');
   $('pane-project').classList.add('hidden');
@@ -143,7 +149,7 @@ function renderSkillList(query) {
   const q = (query || '').toLowerCase().trim();
   const list2 = skillsCache.skills.filter((s) => {
     if (!q) return true;
-    return (s.name || '').toLowerCase().includes(q) || (s.description || '').toLowerCase().includes(q) || (s.id || '').toLowerCase().includes(q);
+    return (s.name || '').toLowerCase().includes(q) || (s.description || '').toLowerCase().includes(q);
   });
   const count = $('skills-count');
   if (count) count.textContent = list2.length === 1 ? '1 skill' : list2.length + ' skills';
@@ -156,16 +162,26 @@ function renderSkillList(query) {
     list.appendChild(box);
     return;
   }
-  // group by source
+  // group by source, keeping the source order from the API; each group
+  // header carries the skill count for that source.
+  const sourceOrder = (skillsCache.sources || []).map((s) => s.kind);
   const groups = {};
   list2.forEach((s) => {
     const key = s.source || 'folder';
     (groups[key] = groups[key] || []).push(s);
   });
-  Object.keys(groups).forEach((key) => {
+  const orderedKeys = Object.keys(groups).sort((a, b) => {
+    const ia = sourceOrder.indexOf(a);
+    const ib = sourceOrder.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+  orderedKeys.forEach((key) => {
     const label = key === 'library' ? (getSourceLabel('library') || 'Library') : (getSourceLabel(key) || key);
     const grp = el('div', { class: 'skills-group' });
-    grp.appendChild(el('div', { class: 'skills-group-title', text: label }));
+    const title = el('div', { class: 'skills-group-title' });
+    title.appendChild(document.createTextNode(label));
+    title.appendChild(el('span', { class: 'skills-group-count', text: ' · ' + groups[key].length }));
+    grp.appendChild(title);
     groups[key].forEach((s) => grp.appendChild(skillCard(s)));
     list.appendChild(grp);
   });
@@ -176,8 +192,14 @@ function skillCard(skill) {
   const head = el('div', { class: 'skill-card-head' });
   const name = el('span', { class: 'skill-card-name', text: skill.name || skill.id, title: skill.name || skill.id });
   head.appendChild(name);
+  const meta = el('span', { class: 'skill-card-meta' });
   const size = el('span', { class: 'skill-card-size dim', text: fmtBytes(skill.bytes) });
-  head.appendChild(size);
+  meta.appendChild(size);
+  if (skill.fileCount != null) {
+    meta.appendChild(document.createTextNode(' · '));
+    meta.appendChild(el('span', { class: 'skill-card-files dim', text: skill.fileCount + ' file' + (skill.fileCount === 1 ? '' : 's') }));
+  }
+  head.appendChild(meta);
   card.appendChild(head);
   const desc = el('div', { class: 'skill-card-desc', text: skill.description || '' });
   card.appendChild(desc);
@@ -217,6 +239,12 @@ export async function openSkillDetail(id) {
       const md = renderMarkdown(skill.body);
       md.className = 'md-body skill-body';
       body.appendChild(md);
+      // Relative markdown links inside SKILL.md point at other files in the
+      // skill folder. Open them in the side panel via the file endpoint
+      // instead of navigating (the base URL is the app root, so without this
+      // a relative href would 404 or leave the app). External links open in
+      // the OS browser.
+      interceptSkillLinks(md, skill.id);
     }
 
     // file list
@@ -256,7 +284,34 @@ async function openSkillFile(skillId, path) {
   }
 }
 
-/* ---------------- library CRUD ---------------- */
+/**
+ * Wire click handling for the links inside a rendered SKILL.md body:
+ * - relative hrefs (no scheme, not starting with /, # or mailto) open the
+ *   linked file in the side panel via GET /api/skills/:id/file?path=…;
+ * - everything else (http(s), anchors) falls through to the default
+ *   behaviour (external links open via flintNative.openExternal / new tab).
+ */
+function interceptSkillLinks(md, skillId) {
+  md.addEventListener('click', (e) => {
+    const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    const href = a.getAttribute('href') || '';
+    const isRelative = !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('#') && !href.startsWith('//') && !href.startsWith('mailto:') && !href.startsWith('tel:');
+    if (isRelative) {
+      e.preventDefault();
+      e.stopPropagation();
+      const path = decodeURIComponent(href.split('#')[0].split('?')[0]);
+      if (path) openSkillFile(skillId, path);
+      return;
+    }
+    // external link: prefer the desktop shell when present
+    if (!href.startsWith('#') && !href.startsWith('mailto:') && !href.startsWith('tel:')) {
+      e.preventDefault();
+      e.stopPropagation();
+      import('./native.js').then((n) => n.openExternal(href)).catch(() => {});
+    }
+  });
+}
 
 function openNewSkillForm() {
   openSkillForm(null);
@@ -373,9 +428,18 @@ async function removeSkillFolder(path) {
 /**
  * Build a searchable checkbox list. onToggle(checkedIds) fires on every change.
  * Returns the container element.
+ *
+ * The checkbox set is tracked in a live mutable Set so that re-renders
+ * (search filtering, caller re-renders) never revert to a stale snapshot:
+ * previously `checked` was captured once and every change handler closed
+ * over it, so ticking a skill and then typing in the search box erased the
+ * tick. Callers that want the selection to survive re-render must also
+ * keep their own source of truth up to date in onToggle.
  */
 export async function buildSkillPicker(container, opts = {}) {
   const { checked = [], onToggle = () => {}, placeholder = 'No skills yet' } = opts;
+  const selected = new Set(checked); // live set; mutated on every toggle
+  const identity = (list) => Array.from(new Set(list)); // dedupe but keep order
   container.textContent = '';
   await loadSkills({ silent: true });
   if (!skillsLoaded) {
@@ -397,11 +461,10 @@ export async function buildSkillPicker(container, opts = {}) {
     }
     filtered.forEach((s) => {
       const row = el('label', { class: 'skill-picker-row' });
-      const cb = el('input', { type: 'checkbox', checked: checked.includes(s.id) });
+      const cb = el('input', { type: 'checkbox', checked: selected.has(s.id) });
       cb.addEventListener('change', () => {
-        const set = new Set(checked);
-        if (cb.checked) set.add(s.id); else set.delete(s.id);
-        onToggle(Array.from(set));
+        if (cb.checked) selected.add(s.id); else selected.delete(s.id);
+        onToggle(identity(Array.from(selected)));
       });
       const name = el('span', { class: 'skill-picker-name', text: s.name || s.id });
       const src = el('span', { class: 'dim skill-picker-src', text: s.source === 'library' ? 'library' : 'folder' });

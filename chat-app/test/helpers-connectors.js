@@ -46,7 +46,7 @@ function sseMsg(obj) {
 // Modes: 'json' (Content-Type: application/json) or 'sse'.
 // Optional bearer token; optional session id (set once, sessionIdRequired).
 // Tools: echo (annotations.readOnlyHint true), fail (result.isError true).
-function createMcpServer({ mode = 'json', token = null, sessionId = null, sessionIdRequired = false } = {}) {
+function createMcpServer({ mode = 'json', token = null, sessionId = null, sessionIdRequired = false, tools = null } = {}) {
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => { body += c; });
@@ -85,12 +85,10 @@ function createMcpServer({ mode = 'json', token = null, sessionId = null, sessio
       } else if (method === 'notifications/initialized') {
         result = {};
       } else if (method === 'tools/list') {
-        result = {
-          tools: [
+        result = { tools: tools || [
             { name: 'echo', description: 'Echo the input back', inputSchema: { type: 'object', properties: { text: { type: 'string' } } }, annotations: { readOnlyHint: true } },
             { name: 'fail', description: 'Always fails', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: false } },
-          ],
-        };
+          ] };
       } else if (method === 'tools/call') {
         const pname = msg.params && msg.params.name;
         if (pname === 'echo') {
@@ -126,8 +124,13 @@ function createNeverServer() {
 
 // ---- Mock OpenAI-compatible server -----------------------------------------
 function createOpenaiServer({ token = null } = {}) {
-  const server = http.createServer((req, res) => {
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    let body = null; try { body = JSON.parse(raw); } catch { body = raw; }
+    requests.push({ method: req.method, path: url.pathname, headers: req.headers, body, raw });
     if (url.pathname === '/models' || url.pathname === '/v1/models') {
       if (token && req.headers['authorization'] !== `Bearer ${token}`) {
         res.writeHead(401, { 'Content-Type': 'application/json' });
@@ -147,16 +150,15 @@ function createOpenaiServer({ token = null } = {}) {
           return;
         }
       }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        id: 'mock', object: 'chat.completion',
-        choices: [{ message: { role: 'assistant', content: 'hello from mock openai' } }],
-      }));
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+      res.write('data: {"id":"m","choices":[{"index":0,"delta":{"content":"hello from mock openai"}}]}\n\n');
+      res.end();
       return;
     }
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'not found' }));
   });
+  server.requests = requests;
   return server;
 }
 

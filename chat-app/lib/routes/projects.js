@@ -5,7 +5,7 @@
 
 const crypto = require('node:crypto');
 const { Store } = require('../store');
-const { validateSkills } = require('./chat');
+const { validateSkills, validateConnectors } = require('./chat');
 
 const MAX_FILE_BYTES = 1024 * 1024; // 1 MB per project file
 
@@ -47,7 +47,7 @@ function getProject(store, id) {
   return { json: { project: p } };
 }
 
-function updateProject(store, id, body) {
+function updateProject(store, id, body, connectors) {
   const p = store.getProject(id);
   if (!p) return { status: 404, json: { error: 'project not found' } };
   if (body.name !== undefined) {
@@ -61,6 +61,15 @@ function updateProject(store, id, body) {
   if (body.skills !== undefined) {
     p.skills = validateSkills(store, body.skills);
     if (!p.skills.length) delete p.skills;
+  }
+  // C2: project connectors; unknown ids → 400.
+  if (body.connectors !== undefined) {
+    try {
+      p.connectors = validateConnectors(connectors, body.connectors);
+      if (!p.connectors.length) delete p.connectors;
+    } catch (err) {
+      return { status: err.status || 400, json: { error: err.message || 'invalid connectors' } };
+    }
   }
   p.updatedAt = new Date().toISOString();
   store.upsertProject(p);

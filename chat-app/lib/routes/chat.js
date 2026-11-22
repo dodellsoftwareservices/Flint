@@ -19,6 +19,9 @@ const {
 const { buildSystemMessage, buildUpstream } = require('../messages');
 const skillsLib = require('../skills');
 const { runToolLoop } = require('../toolloop');
+const connLib = require('../connectors');
+const { createMcpManager } = require('../mcp');
+const { connModelFor, streamConnCompletion } = require('./modelshelpers');
 const {
   MAX_ATTACH_BODY,
   sendJson,
@@ -100,12 +103,37 @@ function validateSkills(store, value) {
   return out;
 }
 
+// C2: validate a connectors array — every id must resolve against the shared
+// connector store (disabled/deleted ones still validate; they are just skipped
+// later when the effective union is computed).
+function validateConnectors(connectors, value) {
+  const list = Array.isArray(value) ? value : [];
+  const out = [];
+  for (const id of list) {
+    if (typeof id !== 'string' || !id) {
+      const err = new Error('connectors must be an array of connector ids');
+      err.status = 400;
+      throw err;
+    }
+    if (!connectors || !connectors.get(id)) {
+      const err = new Error(`unknown connector: ${id}`);
+      err.status = 400;
+      throw err;
+    }
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // route entry: POST /api/chats/:id/messages and /regenerate
 
-async function handleStream(req, res, store, opts, chatId, { regenerate = false } = {}) {
+async function handleStream(req, res, store, opts, chatId, { regenerate = false } = {}, ctx = {}) {
   const { openrouterBase } = opts;
   const flintRoot = effectiveFlintRoot(store, opts);
+  const { connectors = null, mcp = null } = ctx || {};
+  const mcpManager = mcp || createMcpManager();
+  const approvalTimeoutMs = opts.approvalTimeoutMs != null ? opts.approvalTimeoutMs : 5 * 60 * 1000;
 
   let body;
   try {
@@ -128,10 +156,13 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
     return;
   }
 
-  // Key check must come after chat lookup but before anything is persisted.
+  // Key check — the OpenRouter key is only needed for non-connector models
+  // (C2: chatting with a connector model goes to the connector's own URL with
+  // its own headers, so no OpenRouter key is required).
   const settings = store.getSettings();
+  const connModel = connModelFor(connectors, bodyModel);
   const apiKey = resolveApiKey(settings, flintRoot);
-  if (!apiKey) {
+  if (!apiKey && !connModel) {
     sendError(res, 400, 'No OpenRouter API key set');
     return;
   }
@@ -152,9 +183,24 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
   // B3: effective skills (project ∪ chat, de-duplicated; unresolved ids → missing).
   const effective = skillsLib.effectiveSkillsFor(store, chat, project);
 
+  // C2: effective connectors (project ∪ chat; disabled/deleted skipped).
+  const effectiveConnectors = connectors
+    ? connLib.effectiveConnectors(project, chat, connectors.all ? connectors.all() : [])
+    : [];
+
   let modelInfo = null;
-  if (hasAttachments || effective.skills.length) {
-    modelInfo = await getModel(model, { openrouterBase, dataDir: store.dataDir });
+  if (hasAttachments || effective.skills.length || connModel) {
+    if (connModel) {
+      modelInfo = {
+        supportsImages: false,
+        supportsFiles: false,
+        supportsTools: false,
+        supportsAudio: false,
+        supportsReasoning: false,
+      };
+    } else {
+      modelInfo = await getModel(model, { openrouterBase, dataDir: store.dataDir });
+    }
   }
   const supportsTools = !modelInfo || modelInfo.supportsTools !== false;
 
@@ -234,6 +280,83 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
     ? skillsLib.buildSkillTools(effective.skills, { flintRoot })
     : null;
 
+  // C2: connector tools next to the skill tools. Built eagerly (before the
+  // stream starts) so a dead connector can never block the chat: list errors
+  // are reported in the `start` event's connectorErrors and the chat proceeds
+  // with whatever tools listed successfully.
+  let connectorTools = null;
+  if (effectiveConnectors.length && supportsTools) {
+    try {
+      connectorTools = await connLib.buildConnectorTools(effectiveConnectors, mcpManager);
+    } catch (err) {
+      connectorTools = { tools: [], errors: [{ id: null, name: null, error: (err && err.message) || String(err) }], dropped: 0, byName: {} };
+    }
+  }
+  const connErrors = (connectorTools && connectorTools.errors) || [];
+  const connDropped = (connectorTools && connectorTools.dropped) || 0;
+
+  const allTools = [];
+  if (skillTools) allTools.push(...skillTools.tools);
+  if (connectorTools) allTools.push(...connectorTools.tools);
+  const allToolsArr = allTools.slice(0, 64);
+  const droppedBefore = Math.max(0, allTools.length - allToolsArr.length);
+  const droppedTools = connDropped + droppedBefore;
+
+  // Combined execute: skills first (never ask), then connector tools (with
+  // C6 approval gating).
+  const localApprovals = new Map(); // callId -> rec (this stream only)
+  const startApproval = async (meta) => {
+    const callId = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const rec = { resolve, name: meta.name, connector: meta.connector, tool: meta.tool, arguments: meta.arguments };
+      const entry = registerApproval(approvalRegistry, callId, rec, approvalTimeoutMs);
+      localApprovals.set(callId, entry);
+      emit('tool_approval', {
+        id: callId,
+        name: meta.name,
+        connector: meta.connector,
+        tool: meta.tool,
+        arguments: meta.arguments,
+        readOnly: !!meta.readOnly,
+      });
+    });
+  };
+
+  const executeTool = async (name, args, _toolCtx) => {
+    // Skill tools first (B4): they are read-only and never ask.
+    if (skillTools && skillTools.execute && skillTools.tools.some((t) => t.function.name === name)) {
+      return skillTools.execute(name, args, _toolCtx);
+    }
+    const meta = connectorTools && connectorTools.byName[name];
+    if (!meta) return { ok: false, content: JSON.stringify({ error: `unknown tool: ${name}` }) };
+    const { connector, toolName } = meta;
+    const toolMeta = ((connectorTools.toolMetaMap || {})[name]) || {};
+    const policy = (connector.toolPolicy || 'ask');
+    // C6: per-chat "always allow this tool" decisions skip the gate.
+    const allowedTools = Array.isArray(chat.allowedTools) ? chat.allowedTools : [];
+    const needsGate = !allowedTools.includes(name) &&
+      (policy === 'ask' || (policy === 'allow-read' && toolMeta.readOnlyHint !== true));
+    if (needsGate) {
+      const decision = await startApproval({
+        name, connector: connector.name, tool: toolName,
+        arguments: args, readOnly: toolMeta.readOnlyHint === true,
+      });
+      if (!decision.allow) {
+        // C6: denied calls are returned to the model as this JSON result and
+        // saved with ok:false, denied:true.
+        return { ok: false, denied: true, content: '{"error":"The user declined this tool call."}' };
+      }
+    }
+    let result;
+    try {
+      result = await mcpManager.callTool(connector, toolName, args, { timeoutMs: 60000 });
+    } catch (err) {
+      return { ok: false, content: JSON.stringify({ error: (err && err.message) || String(err || 'tool failed') }) };
+    }
+    const text = (result.content || []).map((it) => (it && it.text != null ? it.text : JSON.stringify(it))).join('');
+    return { ok: result.ok !== false, content: text };
+  };
+
   // Build the upstream messages; enrich the system message with the skills
   // block + hint (B4). buildUpstream takes the effective skills.
   const upstream = buildUpstream(store.dataDir, chat, modelInfo, project, effective.skills, { hasTools: supportsTools });
@@ -249,6 +372,13 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
     clientGone = true;
     abortedFlag = true;
     abort.abort();
+    // C6: stream closed while an approval is pending counts as deny.
+    for (const [callId, rec] of localApprovals) {
+      if (rec.timeout) clearTimeout(rec.timeout);
+      approvalRegistry.delete(callId);
+      rec.resolve({ allow: false, deny: true });
+    }
+    localApprovals.clear();
     onClientGone();
   });
 
@@ -259,6 +389,8 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
   });
   const startData = { userMessage, model };
   if (effective.missing.length) startData.missingSkills = effective.missing;
+  if (connErrors.length) startData.connectorErrors = connErrors;
+  if (droppedTools > 0) startData.droppedTools = droppedTools;
   sse(res, 'start', startData);
 
   // Drain any close that happened while we were building the upstream (e.g.
@@ -324,20 +456,30 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
   // close handler below calls finish() directly so the partial text is saved
   // even if the loop never settles. The loop's own completion then no-ops.
   const runLoop = runToolLoop({
-    model,
+    model: connModel ? connModel.modelId : model,
     messages: upstream,
-    tools: skillTools ? skillTools.tools : [],
-    executeTool: skillTools ? skillTools.execute : null,
+    tools: allToolsArr,
+    executeTool,
     signal: abort.signal,
     emit,
     openrouterBase,
     apiKey,
+    _conn: connModel ? connModel.connector : null,
+    _streamConn: connModel ? streamConnCompletion : null,
+    _streamOpenRouter: connModel ? null : undefined,
   });
   runLoop.then((result) => {
     if (result) {
       assistantText = result.content || '';
       usage = result.usage ? mapUsage(result.usage) : null;
       toolCalls = Array.isArray(result.toolCalls) ? result.toolCalls : [];
+      // C2: connector tool call records carry { connector, tool: originalName }.
+      const byName = (connectorTools && connectorTools.byName) || {};
+      toolCalls = toolCalls.map((tc) => {
+        const meta = byName[tc.name];
+        if (!meta) return tc;
+        return Object.assign({}, tc, { connector: meta.connector.name, tool: meta.toolName });
+      });
       errorMessage = result.errorMessage || null;
     }
     // The client may already be gone; the close handler's finish() is a no-op
@@ -348,6 +490,7 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
     // generic message) — but only when the client is still here.
     if (clientGone || abortedFlag) return;
     if (err && err.upstreamDetail) errorMessage = err.upstreamDetail;
+    else if (connModel) errorMessage = `Connection to ${connModel.connector.name} was lost.`;
     else errorMessage = 'Connection to OpenRouter was lost.';
     finish();
   });
@@ -374,7 +517,7 @@ function listChats(store, projectIdParam) {
   return { chats: chats.map(chatSummary) };
 }
 
-function createChat(store, body) {
+function createChat(store, body, connectors) {
   const projectId = body.projectId === undefined || body.projectId === null
     ? null
     : String(body.projectId);
@@ -391,6 +534,15 @@ function createChat(store, body) {
     createdAt: now,
     updatedAt: now,
   };
+  // C2: per-chat connectors at creation; unknown ids → 400.
+  if (body.connectors !== undefined) {
+    try {
+      chat.connectors = validateConnectors(connectors, body.connectors);
+      if (!chat.connectors.length) delete chat.connectors;
+    } catch (err) {
+      return { status: err.status || 400, json: { error: err.message || 'invalid connectors' } };
+    }
+  }
   store.saveChat(chat);
   return { status: 201, json: { chat } };
 }
@@ -401,7 +553,7 @@ function getChat(store, id) {
   return { json: { chat: c } };
 }
 
-function updateChat(store, id, body) {
+function updateChat(store, id, body, connectors) {
   const c = store.getChat(id);
   if (!c) return { status: 404, json: { error: 'chat not found' } };
   if (body.title !== undefined) {
@@ -421,6 +573,15 @@ function updateChat(store, id, body) {
   if (body.skills !== undefined) {
     c.skills = validateSkills(store, body.skills);
     if (!c.skills.length) delete c.skills;
+  }
+  // C2: per-chat connectors; unknown ids → 400.
+  if (body.connectors !== undefined) {
+    try {
+      c.connectors = validateConnectors(connectors, body.connectors);
+      if (!c.connectors.length) delete c.connectors;
+    } catch (err) {
+      return { status: err.status || 400, json: { error: err.message || 'invalid connectors' } };
+    }
   }
   c.updatedAt = new Date().toISOString();
   store.saveChat(c);
@@ -447,8 +608,66 @@ function deleteChatMessage(store, dataDir, chatId, messageId) {
   return { json: { chat: c } };
 }
 
+// ---------------------------------------------------------------------------
+// C6: tool approvals
+
+// Pending approvals are kept per server instance (shared across requests): the
+// SSE stream registers them, and POST /api/chats/:id/tool-approvals/:callId
+// resolves them. Key: callId -> { resolve, timeout, name, connector, tool }
+const approvalRegistry = new Map();
+
+// Register a pending approval; returns a record with resolve/deny + timeout.
+function registerApproval(registry, callId, rec, timeoutMs) {
+  const rec2 = { resolve: rec.resolve, name: rec.name };
+  rec2.timeout = setTimeout(() => {
+    if (registry.delete(callId)) rec.resolve({ allow: false, deny: true });
+  }, timeoutMs);
+  rec2.timeout.unref();
+  registry.set(callId, rec2);
+  return rec2;
+}
+
+// POST /api/chats/:id/tool-approvals/:callId — the browser's answer to a
+// pending `tool_approval` SSE event.
+async function handleApproval(req, res, store, opts, chatId, callId) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendError(res, err.status || 400, err.message || 'bad request');
+    return;
+  }
+  const decision = body && body.decision;
+  if (!['allow', 'deny', 'always'].includes(decision)) {
+    sendError(res, 400, 'decision must be allow, deny or always');
+    return;
+  }
+  const rec = approvalRegistry.get(callId);
+  if (!rec) {
+    sendError(res, 404, 'no pending approval with that id');
+    return;
+  }
+  if (decision === 'always') {
+    // remember the full tool name in chat.allowedTools
+    const chat = store.getChat(chatId);
+    if (!chat) {
+      sendError(res, 404, 'chat not found');
+      return;
+    }
+    const list = Array.isArray(chat.allowedTools) ? chat.allowedTools : [];
+    if (!list.includes(rec.name)) list.push(rec.name);
+    chat.allowedTools = list;
+    store.saveChat(chat);
+  }
+  approvalRegistry.delete(callId);
+  if (rec.timeout) clearTimeout(rec.timeout);
+  rec.resolve({ allow: decision !== 'deny', deny: decision === 'deny' });
+  sendJson(res, 200, { ok: true });
+}
+
 module.exports = {
   handleStream,
+  handleApproval,
   listChats,
   createChat,
   getChat,
@@ -456,5 +675,8 @@ module.exports = {
   deleteChat,
   deleteChatMessage,
   validateSkills,
+  validateConnectors,
   resolveApiKey,
+  approvalRegistry,
+  registerApproval,
 };

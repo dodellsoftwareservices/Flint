@@ -267,6 +267,11 @@ function classifyNet(err) {
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'DNS failure';
   if ((code && String(code).startsWith('ERR_SSL')) || (cause && cause.library)) return 'TLS error';
   if (code === 'ECONNRESET' || code === 'EPIPE') return 'connection reset';
+  // Node 24's fetch reports short-lived/refused ports as "bad port" — treat
+  // any bare TCP connect failure as connection refused (C4).
+  if (/bad port|connect ECONNREFUSED|ECONNREFUSED/i.test(String(cause && cause.message || '') + ' ' + String(code || ''))) {
+    return 'connection refused';
+  }
   return (err && err.message) || 'network error';
 }
 

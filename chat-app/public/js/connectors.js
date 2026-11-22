@@ -71,6 +71,7 @@ let griffinOpen = false;
 let toolsCache = {};
 
 export async function openConnectorsPage() {
+  document.dispatchEvent(new Event('flint:close-popovers'));
   $('pane-connectors').classList.remove('hidden');
   $('pane-chat').classList.add('hidden');
   $('pane-project').classList.add('hidden');

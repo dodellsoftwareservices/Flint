@@ -11,6 +11,7 @@ import { loadSkills, buildSkillPicker, getSkillById, skillsAvailable } from './s
 import { loadConnectors, getConnectors, getConnectorById, statusDot, connectorsAvailable, getConnectorsUnavailable } from './connectors.js';
 
 export async function openProjectView(id) {
+  document.dispatchEvent(new Event('flint:close-popovers'));
   try {
     const data = await api('/api/projects/' + id);
     state.editingProject = data.project;
@@ -225,11 +226,26 @@ function renderCtxMeter(project) {
 let pvSkillsCache = []; // project's attached skills (ids)
 let pvSkillPickerOpen = false;
 
+/** source of truth for the project's selected skills: persist into the
+ *  editing-project object so re-renders (picker filter, open/close) never
+ *  discard a tick — the old code reset the cache from
+ *  state.editingProject.skills on every render, so a fresh tick was lost
+ *  the moment buildSkillPicker re-rendered. */
+function getPvSkills() {
+  return (state.editingProject && Array.isArray(state.editingProject.skills)) ? state.editingProject.skills : [];
+}
+function setPvSkills(list) {
+  pvSkillsCache = list.slice();
+  if (state.editingProject) state.editingProject.skills = list.slice();
+}
+
 function renderProjectSkills() {
   const listEl = $('pv-skills-list');
   listEl.textContent = '';
-  const ids = (state.editingProject && state.editingProject.skills) || [];
-  pvSkillsCache = ids.slice();
+  const ids = getPvSkills();
+  if (pvSkillsCache.length !== ids.length || pvSkillsCache.some((x, i) => x !== ids[i])) {
+    pvSkillsCache = ids.slice();
+  }
   $('pv-skills-count').textContent = ids.length ? '(' + ids.length + ')' : '';
 
   const skillSizeChars = ids.reduce((acc, id) => {
@@ -272,7 +288,7 @@ function renderProjectSkills() {
         const list = pvSkillsCache.slice();
         const i = list.indexOf(id);
         if (i >= 0) list.splice(i, 1);
-        pvSkillsCache = list;
+        setPvSkills(list);
         renderProjectSkills();
       });
       chip.appendChild(x);
@@ -290,7 +306,7 @@ function renderSkillPicker(listEl) {
     buildSkillPicker($('pv-skills-picker-list'), {
       checked: pvSkillsCache,
       onToggle: (checkedIds) => {
-        pvSkillsCache = checkedIds.slice();
+        setPvSkills(checkedIds);
         renderProjectSkills();
       }
     });
@@ -313,8 +329,10 @@ function renderProjectConnectors() {
   const listEl = $('pv-connectors-list');
   if (!listEl) return;
   listEl.textContent = '';
-  const ids = (state.editingProject && state.editingProject.connectors) || [];
-  pvConnsCache = ids.slice();
+  const ids = (state.editingProject && Array.isArray(state.editingProject.connectors)) ? state.editingProject.connectors : [];
+  if (pvConnsCache.length !== ids.length || pvConnsCache.some((x, i) => x !== ids[i])) {
+    pvConnsCache = ids.slice();
+  }
   $('pv-connectors-count').textContent = ids.length ? '(' + ids.length + ')' : '';
 
   if (!connectorsAvailable()) loadConnectors({ silent: true });
@@ -334,6 +352,7 @@ function renderProjectConnectors() {
         const i = list.indexOf(id);
         if (i >= 0) list.splice(i, 1);
         pvConnsCache = list;
+        if (state.editingProject) state.editingProject.connectors = list.slice();
         renderProjectConnectors();
       });
       chip.appendChild(x);
@@ -363,6 +382,7 @@ function renderConnPicker() {
         const set = new Set(pvConnsCache);
         if (cb.checked) set.add(c.id); else set.delete(c.id);
         pvConnsCache = Array.from(set);
+        if (state.editingProject) state.editingProject.connectors = pvConnsCache.slice();
         renderProjectConnectors();
       });
       rowEl.appendChild(cb);

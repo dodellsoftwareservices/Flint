@@ -78,6 +78,12 @@ async function main() {
     // chat with the tool-model and see a tool row + the reply render.
     ['create a library skill and attach it to the project', stepB7CreateSkill],
     ['chat with tool-model: tool row appears and reply renders', stepB7ToolChat],
+    // Round C (C3/C4 e2e): Connectors page.
+    ['open the Connectors page', stepCOpenConnectors],
+    ['add an mcp connector pointing at the mock MCP server', stepCAddGoodConnector],
+    ['Test the good connector shows a success state', stepCGoodConnectorTest],
+    ['add an mcp connector pointing at a dead port', stepCAddDeadConnector],
+    ['Test the dead connector shows a refused failure state', stepCDeadConnectorTest],
   ];
 
   // If the frontend is mid-rewrite and does not expose FlintTest yet, the
@@ -489,6 +495,164 @@ async function stepB7ToolChat() {
 }
 
 // ---------------------------------------------------------------------------
+
+
+// ---------------------------------------------------------------------------
+// Round C (C3/C4) e2e: Connectors page — add + Test a live MCP connector, and
+// a dead one that must show a failure state with "refused".
+
+async function stepCOpenConnectors() {
+  await exec(`window.FlintTest.openConnectorsPage()`);
+  await waitFor(() => exec(`!document.querySelector('#pane-connectors').classList.contains('hidden')`));
+  // An "Add connector" button is present on the page.
+  await waitFor(() => exec(`(() => {
+    const btns = document.querySelectorAll('#connectors-body .primary-btn, #connectors-body .small-btn');
+    for (const b of btns) if (b.textContent.trim() === 'Add connector') return true;
+    return false;
+  })()`));
+}
+
+async function stepCAddGoodConnector() {
+  await exec(`(() => {
+    const btns = document.querySelectorAll('#connectors-body .primary-btn, #connectors-body .small-btn');
+    for (const b of btns) { if (b.textContent.trim() === 'Add connector') { b.click(); return true; } }
+    return false;
+  })()`);
+  await waitFor(() => exec(`!!document.querySelector('#cf-name')`));
+  await setValue('#cf-name', 'E2E MCP');
+  await setValue('#cf-url', process.env.FLINT_E2E_MCP_URL || 'http://127.0.0.1:1');
+  // policy select exists; keep default (ask)
+  await exec(`(() => {
+    const btns = document.querySelectorAll('.connector-form .small-btn');
+    for (const b of btns) { if (b.textContent.trim() === 'Save') { b.click(); return true; } }
+    return false;
+  })()`);
+  // Wait for the API to have the connector (POST persisted).
+  await exec(`(async () => {
+    for (let i = 0; i < 60; i++) {
+      const r = await fetch('/api/connectors');
+      const j = await r.json();
+      if ((j.connectors || []).some((c) => c.name === 'E2E MCP')) return true;
+      await new Promise((res) => setTimeout(res, 150));
+    }
+    return false;
+  })()`);
+  // Card shows on the page.
+  await waitFor(() => exec(`(() => {
+    const names = document.querySelectorAll('.connector-card .connector-name');
+    for (const n of names) if (n.textContent === 'E2E MCP') return true;
+    return false;
+  })()`), 8000);
+}
+
+async function stepCGoodConnectorTest() {
+  // Click the Test button for the E2E MCP card; the dot must go green.
+  const ok = await exec(`(async () => {
+    const cards = document.querySelectorAll('.connector-card');
+    let card = null;
+    for (const c of cards) {
+      const n = c.querySelector('.connector-name');
+      if (n && n.textContent === 'E2E MCP') { card = c; break; }
+    }
+    if (!card) return 'no card';
+    const btns = card.querySelectorAll('.small-btn');
+    for (const b of btns) { if (b.textContent.trim() === 'Test') { b.click(); return 'clicked'; } }
+    return 'no button';
+  })()`);
+  if (ok !== 'clicked') throw new Error('Test button not clickable: ' + ok);
+  await waitFor(() => exec(`(() => {
+    const cards = document.querySelectorAll('.connector-card');
+    for (const c of cards) {
+      const n = c.querySelector('.connector-name');
+      if (n && n.textContent === 'E2E MCP') {
+        const dot = c.querySelector('.status-dot');
+        if (dot && dot.classList.contains('ok')) return true;
+        const txt = (c.querySelector('.connector-check') || {}).textContent || '';
+        if (/Failed/.test(txt)) return 'failed: ' + txt;
+      }
+    }
+    return false;
+  })()`), 12000);
+  // Wait for the API's lastCheck too (Test stored it).
+  await exec(`(async () => {
+    for (let i = 0; i < 60; i++) {
+      const r = await fetch('/api/connectors');
+      const j = await r.json();
+      const c = (j.connectors || []).find((x) => x.name === 'E2E MCP');
+      if (c && c.lastCheck && c.lastCheck.ok === true) return true;
+      await new Promise((res) => setTimeout(res, 150));
+    }
+    return false;
+  })()`);
+}
+
+async function stepCAddDeadConnector() {
+  // Add a connector pointing at a dead port through the form.
+  await exec(`(() => {
+    const btns = document.querySelectorAll('#connectors-body .primary-btn, #connectors-body .small-btn');
+    for (const b of btns) { if (/Add connector/.test(b.textContent)) { b.click(); return true; } }
+    return false;
+  })()`);
+  await waitFor(() => exec(`!!document.querySelector('#cf-name')`));
+  await setValue('#cf-name', 'E2E Dead');
+  await setValue('#cf-url', 'http://127.0.0.1:1');
+  await exec(`(() => {
+    const btns = document.querySelectorAll('.connector-form .small-btn');
+    for (const b of btns) { if (b.textContent.trim() === 'Save') { b.click(); return true; } }
+    return false;
+  })()`);
+  await exec(`(async () => {
+    for (let i = 0; i < 60; i++) {
+      const r = await fetch('/api/connectors');
+      const j = await r.json();
+      if ((j.connectors || []).some((c) => c.name === 'E2E Dead')) return true;
+      await new Promise((res) => setTimeout(res, 150));
+    }
+    return false;
+  })()`);
+  await waitFor(() => exec(`(() => {
+    const names = document.querySelectorAll('.connector-card .connector-name');
+    for (const n of names) if (n.textContent === 'E2E Dead') return true;
+    return false;
+  })()`), 8000);
+}
+
+async function stepCDeadConnectorTest() {
+  await exec(`(async () => {
+    const cards = document.querySelectorAll('.connector-card');
+    for (const c of cards) {
+      const n = c.querySelector('.connector-name');
+      if (n && n.textContent === 'E2E Dead') {
+        const btns = c.querySelectorAll('.small-btn');
+        for (const b of btns) { if (b.textContent.trim() === 'Test') { b.click(); return 'clicked'; } }
+      }
+    }
+    return 'no card';
+  })()`);
+  // The check text must include "refused".
+  await waitFor(() => exec(`(() => {
+    const cards = document.querySelectorAll('.connector-card');
+    for (const c of cards) {
+      const n = c.querySelector('.connector-name');
+      if (n && n.textContent === 'E2E Dead') {
+        const dot = c.querySelector('.status-dot');
+        const txt = (c.querySelector('.connector-check') || {}).textContent || '';
+        if (dot && dot.classList.contains('failed') && /refused|Failed/i.test(txt)) return txt;
+      }
+    }
+    return false;
+  })()`), 12000);
+  // And via the API: the stored lastCheck must be failed with "refused".
+  const apiRes = await exec(`(async () => {
+    const r = await fetch('/api/connectors');
+    const j = await r.json();
+    const c = (j.connectors || []).find((x) => x.name === 'E2E Dead');
+    return c && c.lastCheck ? { ok: c.lastCheck.ok, summary: c.lastCheck.summary || '' } : null;
+  })()`);
+  if (!apiRes || apiRes.ok !== false || !/refused/i.test(apiRes.summary)) {
+    throw new Error('dead connector check did not fail with refused: ' + JSON.stringify(apiRes));
+  }
+}
 
 main().catch((err) => {
   console.error('driver fatal:', err);

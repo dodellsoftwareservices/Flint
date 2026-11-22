@@ -1520,6 +1520,7 @@ textarea { resize: vertical; }
   color: var(--fg-faint);
   margin-bottom: 6px;
 }
+.skills-group-count { font-weight: 600; }
 .skill-card {
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1553,6 +1554,7 @@ textarea { resize: vertical; }
   color: var(--fg-muted);
 }
 .skill-card-size { font-size: 11px; }
+.skill-card-meta { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 
 .skill-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .skill-detail-head h3 { margin: 0; font-size: 17px; }

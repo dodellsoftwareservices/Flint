@@ -52,7 +52,6 @@ export function openSettingsPage(section) {
   pane.classList.remove('hidden');
   hideOtherPanes();
   import('./sidebar.js').then((m) => m.setPageView('settings', 'Settings'));
-  import('./sidebar.js').then((m) => m.setNavActive(null));
   $('btn-back').classList.remove('hidden');
   if (!mounted) mount();
   goToSection(section || activeSection);
@@ -69,7 +68,6 @@ export function closeSettingsPage() {
   if (!$('pane-settings') || $('pane-settings').classList.contains('hidden')) return;
   $('pane-settings').classList.add('hidden');
   import('./sidebar.js').then((m) => m.clearPageView('settings'));
-  import('./sidebar.js').then((m) => m.setNavActive(null));
   $('btn-back').classList.remove('hidden');
 }
 
@@ -155,7 +153,12 @@ export function saveSetting(changedFields, opts = {}) {
       void api('/api/settings', jsonOpts('PUT', body))
         .then((saved) => {
           if (saved && typeof saved === 'object') {
-            state.settings = { ...state.settings, ...saved };
+            // Backend only echoes a fixed set of fields (hasKey, keySource,
+            // defaultModel, flintRoot, skillFolders); the settings page sends
+            // more (theme, fontSize, profile, …). Merge body too so the UI
+            // reflects the change for the session even though it won't
+            // survive a reload until the backend persists it.
+            state.settings = { ...state.settings, ...body, ...saved };
           } else {
             state.settings = { ...state.settings, ...body };
           }

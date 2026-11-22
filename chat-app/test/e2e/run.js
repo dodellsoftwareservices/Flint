@@ -20,6 +20,9 @@ const path = require('node:path');
 const http = require('node:http');
 
 const { startApp, API_KEY } = require('../helpers');
+const {
+  listen, close, createMcpServer,
+} = require('../helpers-connectors');
 
 const E2E_OUT = path.join(__dirname, 'out');
 
@@ -29,6 +32,10 @@ async function main() {
   for (const f of fs.readdirSync(E2E_OUT)) {
     try { fs.unlinkSync(path.join(E2E_OUT, f)); } catch { /* ignore */ }
   }
+
+  // Round C e2e: a live mock MCP server for the Connectors page Test flow.
+  const mcpSrv = createMcpServer({ mode: 'json' });
+  const mcpUrl = await listen(mcpSrv);
 
   const ctx = await startApp();
   // The e2e scenario drives the real UI, which talks to the real API. Give it
@@ -47,6 +54,7 @@ async function main() {
   delete env.ELECTRON_RUN_AS_NODE; // the driver must run as a normal Electron app
   env.FLINT_E2E_URL = `http://127.0.0.1:${ctx.port}`;
   env.FLINT_E2E_OUT = E2E_OUT;
+  env.FLINT_E2E_MCP_URL = mcpUrl;
 
   const child = spawn(electronBin, [driver], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
@@ -89,6 +97,7 @@ async function main() {
     console.error('--- driver stderr ---\n' + err.slice(0, 4000));
   }
 
+  await close(mcpSrv);
   await ctx.close();
 
   const failed = result ? (result.failed || []).length + (result.consoleErrors || []).filter(

@@ -157,9 +157,14 @@ function renderCtxSkills(projectId) {
       const pickerBox = document.createElement('div');
       pickerBox.className = 'ctx-skills-picker';
       buildSkillPicker(pickerBox, {
-        checked: chatSkills,
+        // always pass the live chat skills; after a toggle we update
+        // state.currentChat immediately so a re-render keeps the tick
+        checked: (state.currentChat && Array.isArray(state.currentChat.skills)) ? state.currentChat.skills : [],
         onToggle: async (checkedIds) => {
           if (!state.currentChat) return;
+          // optimistic: keep the UI consistent even if the save fails
+          state.currentChat.skills = checkedIds.slice();
+          updateStackDot();
           try {
             await api('/api/chats/' + state.currentChat.id, jsonOpts('PUT', { skills: checkedIds }));
             const full = await api('/api/chats/' + state.currentChat.id);

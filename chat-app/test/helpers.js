@@ -243,6 +243,27 @@ function startMockOpenRouter() {
         res.end();
         return;
       }
+      // 'mcp-echo-model' (Round C): calls the FIRST tool whose name ends with
+      // '__echo' (a connector tool if one is attached, else the skill
+      // read_skill_file fallback), then streams plain text on the next round.
+      if (model === 'mcp-echo-model') {
+        const hasTool = (record.body.messages || []).some((m) => m.role === 'tool');
+        const toolDefs = (record.body.tools || []);
+        const echoTool = toolDefs.find((t) => t.function && t.function.name.endsWith('__echo')) || toolDefs[0];
+        const tname = echoTool ? echoTool.function.name : 'mcp__none__echo';
+        const targs = JSON.stringify({ text: 'hi' });
+        const tc = 'data: {"id":"c1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_e","function":{"name":"' + tname + '","arguments":"' + targs.replace(/"/g, '\\"') + '"}}]}}]}\n\n';
+        const done1 = 'data: {"id":"c1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n';
+        if (!hasTool) {
+          res.write(tc);
+          res.write(done1);
+          res.end();
+          return;
+        }
+        res.write('data: {"id":"c1","choices":[{"index":0,"delta":{"content":"Connector echo done"}}]}\n\n');
+        res.end();
+        return;
+      }
 
       if (model === 'empty-model') {
         res.write('data: [DONE]\n\n');
@@ -347,6 +368,7 @@ async function startApp(opts = {}) {
     openrouterBase: mock.baseUrl,
     publicDir: opts.publicDir,
     port: 0,
+    ...(opts.approvalTimeoutMs !== undefined ? { approvalTimeoutMs: opts.approvalTimeoutMs } : {}),
   });
 
   const { port } = await app.listen();

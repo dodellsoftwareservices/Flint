@@ -3,7 +3,7 @@
    ============================================================ */
 import { el, toast } from '../util.js';
 import { api, jsonOpts } from '../api.js';
-import { loadSkills, skillsAvailable, getSkills } from '../skills.js';
+import { loadSkills, skillsAvailable, getSkills, getSources } from '../skills.js';
 
 export async function renderSection(ctx) {
   const section = el('div', { class: 'settings-section' });
@@ -87,12 +87,19 @@ export async function renderSection(ctx) {
     try {
       await loadSkills({ silent: true });
     } catch (e) { /* empty */ }
-    const all = getSkills();
     counts.__proto__ = null;
-    all.forEach((s) => {
-      const src = (s.source || s.folder || 'folder');
-      counts[src] = (counts[src] || 0) + 1;
-    });
+    // accurate per-folder counts come from /api/skills sources (the API
+    // counts every skill that resolves to each source path, not just the
+    // ones still attached); fall back to grouping by skill source.
+    const srcs = getSources();
+    if (srcs.length) {
+      srcs.forEach((s) => { counts[s.path] = s.count != null ? s.count : 0; });
+    } else {
+      getSkills().forEach((s) => {
+        const src = (s.source === 'library' ? (s.sourceLabel || 'library') : (s.folder || 'folder'));
+        counts[src] = (counts[src] || 0) + 1;
+      });
+    }
     // only folders the user manages get a count
     folders.forEach((f) => { if (counts[f] == null) counts[f] = 0; });
     renderList();

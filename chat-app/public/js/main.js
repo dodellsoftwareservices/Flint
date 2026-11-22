@@ -22,6 +22,7 @@ import { onModelsChanged } from './models.js';
 import { setupArtifacts, openArtifactByIndex } from './artifacts.js';
 import { setupVoice } from './voice.js';
 import { setupTitleSync } from './title.js';
+import { setupNativeMenu } from './native.js';
 
 async function init() {
   setupDialogs();
@@ -45,6 +46,7 @@ async function init() {
   setupArtifacts();
   setupVoice();
   setupTitleSync();
+  setupNativeMenu();
   bindToastClose();
 
   // dialog helpers for sidebar project menus (avoids a module cycle)

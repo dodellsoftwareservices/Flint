@@ -16,6 +16,7 @@ let running = false;
 let aborter = null;
 
 export function openCompareView() {
+  document.dispatchEvent(new Event('flint:close-popovers'));
   hideOtherPanes();
   $('pane-compare').classList.remove('hidden');
   import('./sidebar.js').then((m) => m.setPageView('compare', 'Compare'));

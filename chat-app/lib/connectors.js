@@ -442,6 +442,7 @@ async function buildConnectorTools(connectors, mcpManager) {
   const tools = [];
   const errors = [];
   const byName = {};
+  const toolMetaMap = {};
   let dropped = 0;
   const usedNames = new Set();
   for (const c of connectors || []) {
@@ -470,9 +471,12 @@ async function buildConnectorTools(connectors, mcpManager) {
         : { type: 'object', properties: {} };
       tools.push({ type: 'function', function: { name, description, parameters } });
       byName[name] = { connector: c, toolName: t.name };
+      // C6: keep the MCP annotations (readOnlyHint) for the approval gate.
+      const ann = (t.annotations && typeof t.annotations === 'object') ? t.annotations : {};
+      toolMetaMap[name] = { readOnlyHint: ann.readOnlyHint === true };
     }
   }
-  return { tools, errors, dropped, byName };
+  return { tools, errors, dropped, byName, toolMetaMap };
 }
 
 // C6: decide whether a tool call from this connector needs user approval.

@@ -109,10 +109,10 @@ function summaryQuery() {
 /* ---------------- exported API (used by main.js / FlintsTest) ---------------- */
 
 export function openUsagePage() {
+  document.dispatchEvent(new Event('flint:close-popovers'));
   hideOtherPanes();
   $('pane-usage').classList.remove('hidden');
   import('./sidebar.js').then((m) => m.setPageView('usage', 'Usage'));
-  import('./sidebar.js').then((m) => m.setNavActive('usage'));
   $('btn-back').classList.remove('hidden');
   populateFiltersCached();
   renderPage();
@@ -132,7 +132,6 @@ export function closeUsagePage() {
   if ($('pane-usage').classList.contains('hidden')) return;
   $('pane-usage').classList.add('hidden');
   import('./sidebar.js').then((m) => m.clearPageView('usage'));
-  import('./sidebar.js').then((m) => m.setNavActive(null));
 }
 
 async function loadSummary() {

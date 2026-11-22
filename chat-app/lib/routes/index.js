@@ -11,12 +11,13 @@ const settingsRoutes = require('./settings');
 const swarmRoutes = require('./swarm');
 const { getModels } = require('./models');
 const skillsRoutes = require('./skills');
+const connectorRoutes = require('./connectors');
 
 /**
  * Handle one /api/* request. Returns { status?, json } for server.js to send,
  * or undefined when a route handled the response directly (streaming).
  */
-async function routeApi({ method, pathname, query, req, res, store, o }) {
+async function routeApi({ method, pathname, query, req, res, store, o, connectors, mcp }) {
   const parts = pathname.split('/').filter(Boolean); // e.g. ['api','projects','id']
 
   // GET /api/health
@@ -39,10 +40,21 @@ async function routeApi({ method, pathname, query, req, res, store, o }) {
     if (method !== 'GET') return { status: 405, json: { error: 'method not allowed' } };
     try {
       const force = query.get('refresh') === '1';
-      return { json: await getModels(store, o, force) };
+      return { json: await getModels(store, o, force, { connectors, mcp }) };
     } catch (err) {
       return { status: 502, json: { error: err.message || 'model list unavailable' } };
     }
+  }
+
+  // ---- connectors (C1/C5) — shared store + mcp manager from server.js
+  if (connectorRoutes.handle && pathname.startsWith('/api/connectors')) {
+    const body = ['POST', 'PUT'].includes(method) ? await readJsonBody(req) : null;
+    const out = await connectorRoutes.handle({ method, pathname, query, body, store: connectors, opts: o, connectors, mcp });
+    if (out) {
+      if (out.status !== undefined) return out;
+      return { json: out.json };
+    }
+    // fall through to 404 below
   }
 
   // ---- swarm
@@ -138,7 +150,7 @@ async function routeApi({ method, pathname, query, req, res, store, o }) {
       if (method === 'GET') return projectRoutes.getProject(store, pid);
       if (method === 'PUT') {
         const body = await readJsonBody(req);
-        return projectRoutes.updateProject(store, pid, body);
+        return projectRoutes.updateProject(store, pid, body, connectors);
       }
       if (method === 'DELETE') return projectRoutes.deleteProject(store, pid);
       return { status: 405, json: { error: 'method not allowed' } };
@@ -163,7 +175,7 @@ async function routeApi({ method, pathname, query, req, res, store, o }) {
       }
       if (method === 'POST') {
         const body = await readJsonBody(req);
-        return chatRoutes.createChat(store, body);
+        return chatRoutes.createChat(store, body, connectors);
       }
       return { status: 405, json: { error: 'method not allowed' } };
     }
@@ -174,7 +186,7 @@ async function routeApi({ method, pathname, query, req, res, store, o }) {
       if (method === 'GET') return chatRoutes.getChat(store, cid);
       if (method === 'PUT') {
         const body = await readJsonBody(req);
-        return chatRoutes.updateChat(store, cid, body);
+        return chatRoutes.updateChat(store, cid, body, connectors);
       }
       if (method === 'DELETE') return chatRoutes.deleteChat(store, cid);
       return { status: 405, json: { error: 'method not allowed' } };

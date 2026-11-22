@@ -27,6 +27,8 @@ const {
   checkSecurity,
 } = require('./lib/routes/http');
 const chatRoutes = require('./lib/routes/chat');
+const { createMcpManager } = require('./lib/mcp');
+const { createConnectorStore } = require('./lib/connectors');
 
 const CHAT_DIR_NAME = 'FlintChat';
 
@@ -50,6 +52,7 @@ function buildOptions(opts = {}) {
     flintRoot,
     openrouterBase: opts.openrouterBase || envOr('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
     publicDir: opts.publicDir || path.join(__dirname, 'public'),
+    approvalTimeoutMs: opts.approvalTimeoutMs !== undefined ? opts.approvalTimeoutMs : 5 * 60 * 1000,
   };
 }
 
@@ -207,6 +210,10 @@ function createServer(opts = {}) {
   const o = buildOptions(opts);
   const store = new Store(o.dataDir);
 
+  // One shared MCP manager + connector store per server instance (C2/C5).
+  const mcp = createMcpManager();
+  const connectors = createConnectorStore(o.dataDir, { mcp });
+
   const server = http.createServer(async (req, res) => {
     // Security checks (Host / Origin / Sec-Fetch-Site).
     const rejected = checkSecurity(req);
@@ -221,11 +228,16 @@ function createServer(opts = {}) {
 
     // ---- streaming endpoints (must stay async, don't await body twice)
     if (method === 'POST' && /^\/api\/chats\/[0-9a-f-]{36}\/messages$/.test(pathname)) {
-      await chatRoutes.handleStream(req, res, store, o, pathname.split('/')[3]);
+      await chatRoutes.handleStream(req, res, store, o, pathname.split('/')[3], {}, { mcp, connectors });
       return;
     }
     if (method === 'POST' && /^\/api\/chats\/[0-9a-f-]{36}\/regenerate$/.test(pathname)) {
-      await chatRoutes.handleStream(req, res, store, o, pathname.split('/')[3], { regenerate: true });
+      await chatRoutes.handleStream(req, res, store, o, pathname.split('/')[3], { regenerate: true }, { mcp, connectors });
+      return;
+    }
+    // POST /api/chats/:id/tool-approvals/:callId
+    if (method === 'POST' && /^\/api\/chats\/[0-9a-f-]{36}\/tool-approvals\/[0-9a-f-]{36}$/.test(pathname)) {
+      await chatRoutes.handleApproval(req, res, store, o, pathname.split('/')[3], pathname.split('/')[5]);
       return;
     }
 
@@ -249,7 +261,7 @@ function createServer(opts = {}) {
 
     // ---- JSON API
     try {
-      const route = await routeApi({ method, pathname, query: url.searchParams, req, res, store, o });
+      const route = await routeApi({ method, pathname, query: url.searchParams, req, res, store, o, connectors, mcp });
       if (route) {
         if (route.status !== undefined) {
           sendJson(res, route.status, route.json);
@@ -266,8 +278,12 @@ function createServer(opts = {}) {
     }
   });
 
-  return {
+  const srv = {
     server,
+    // Exposed for tests: number of live stdio MCP children.
+    get pendingChildCount() {
+      return mcp.pendingChildCount || 0;
+    },
     listen() {
       return new Promise((resolve, reject) => {
         server.once('error', reject);
@@ -279,10 +295,18 @@ function createServer(opts = {}) {
     },
     close() {
       return new Promise((resolve, reject) => {
+        // C5: closing the server must also kill every stdio MCP child.
+        mcp.disposeAll();
         server.close((err) => (err ? reject(err) : resolve()));
       });
     },
   };
+
+  // C5: kill stdio children if the process exits without close().
+  const onExit = () => mcp.disposeAll();
+  process.on('exit', onExit);
+
+  return srv;
 }
 
 if (require.main === module) {
