@@ -62,19 +62,13 @@ node --test --test-force-exit --test-timeout=15000 "test/*.test.js" 2>&1 | grep 
 As of this writing that reports:
 
 ```
-ℹ tests 172
-ℹ pass 171
-ℹ fail 1
+ℹ tests 217
+ℹ pass 217
+ℹ fail 0
 ```
 
-The single failure is `test/hardening.test.js` → "mid-stream upstream error
-emits error+done and saves partial content with error". It is a known
-in-progress failure: the test uses the mock's `err-model`, and that mock
-branch was replaced by the Round C `mcp-echo-model` work in
-`test/helpers.js` (see the working-tree diff), so the mock no longer emits a
-mid-stream error. The route behaviour under test still works when the
-upstream emits an error object; the mock needs its `err-model` branch
-restored.
+The suite also exits on its own without `--test-force-exit`: every mock
+server, timer and child process is closed in teardown.
 
 The Electron e2e is not run in CI (it needs a display-capable Electron and is
 slow); run it locally with `npm run e2e`.
@@ -88,8 +82,10 @@ Current test counts from the run above (tests per file):
 | `account.test.js` | 9 | `/api/account` mapping of `/key` + `/credits` (missing fields, 401, network failures, cache) |
 | `attachments.test.js` | 23 | Magic-number sniffing, kind derivation, size/count limits, capability gating, upload/thumbnail flow, delete cleanups, safe serving |
 | `chats.test.js` | 9 | Chat CRUD, message streaming (start/delta/reasoning/done), regenerate, delete-from, project assignment, skills in system message |
+| `connectors-chat.test.js` | 21 | Connectors inside a chat: MCP tools end to end over HTTP and stdio, tool approvals (allow, deny, always, timeout, stream closed), policies, the 64-tool cap, local models from OpenAI-compatible servers, no child process left after close |
 | `connectors.test.js` | 23 | Connector CRUD + validation, secret masking + `null`-keeps updates, mode 0600, all three check kinds incl. timeouts/refusals/401, import-mcp-json, tool listing and namespacing, end-to-end MCP tool call in a chat |
 | `data.test.js` | 4 | `/api/data/stats`, export bundle (no secrets), import shape/merge/strip, delete-all confirmation |
+| `extras.test.js` | 10 | Search, Markdown/JSON export, duplicate, star and archive, edit-and-resend, generation parameters reaching upstream, the compare stream, voice transcription |
 | `hardening.test.js` | 8 | `checkSecurity` (Host/Origin/Sec-Fetch-Site), settings flintRoot validation, mid-stream error handling, empty reply handling |
 | `mcp.test.js` | 14 | MCP HTTP (JSON + SSE), session reuse, auth, timeouts, refuses, non-MCP responses, stdio spawn/exit/garbage/timeout/dispose |
 | `models.test.js` | 7 | Model list mapping, prices/free, capability flags, text-output filter, refresh, disk-cache fallback |
@@ -99,7 +95,7 @@ Current test counts from the run above (tests per file):
 | `settingsSchema.test.js` | 9 | Schema validation: types, ranges, unknown keys, nested objects, `publicSettings` never leaks the key |
 | `skills.test.js` | 14 | Frontmatter parsing, slugify, stable ids, library CRUD, folder 403s, import caps/symlink refusal, file containment, attaching, skills block + budget, tool loop |
 | `store.test.js` | 6 | JSON-file store: settings/projects/chats persistence, atomic writes, id validation, chat delete + attachment cleanup |
-| `swarm.test.js` | 6 | Bridge invocation (execFile args, cwd, env), JSON parse, non-JSON → 502, repos read, unknown repo 400 |
+| `swarm.test.js` | 20 | Bridge invocation (execFile args, cwd), JSON parse, non-JSON → 502, repo validation, and every Swarm control-room endpoint (report, review, evidence, receipts, grind-cmd, interview, queue actions) |
 | `usage.test.js` | 22 | Ledger append/read/backfill-once, summary maths (zero-filled days, previous period, byModel order, filters), budget states + 402, CSV escaping, export rows, route-level confirm phrases |
 
 ## How to add a test

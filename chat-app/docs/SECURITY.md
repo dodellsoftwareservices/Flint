@@ -247,16 +247,6 @@ are dropped recursively). Destructive routes require body
   that don't send those headers cannot pass `Host`, and browsers always send
   `Origin` for state-changing cross-site requests (except form GETs, which are
   blocked by `Sec-Fetch-Site` when present and are GET-only anyway).
-- **The settings schema is not enforced end-to-end yet.** `lib/settingsSchema.js`
-  validates the full settings surface and guarantees `publicSettings` has no
-  key, but `lib/routes/settings.js` only writes `apiKey`, `defaultModel`,
-  `flintRoot` and `skillFolders` today (see Status: in progress in
-  ARCHITECTURE.md). Once the full schema is wired, unknown-key and range
-  rejection will apply server-side.
-- **Usage/account/data routes are not registered yet.** `lib/routes/usage.js`
-  (incl. `/api/account` and `/api/data/*`) is written and tested but not wired
-  into `lib/routes/index.js`. Applying the confirm-phrase rule and the
-  no-secrets export therefore depends on that wiring landing.
 - **XSS in rendered markdown is mitigated but renderer-side.** Markdown goes
   through `marked` + DOMPurify (`public/js/markdown.js`) and attachment bytes
   are served nosniffed as non-HTML, but the strongest guarantee — that a

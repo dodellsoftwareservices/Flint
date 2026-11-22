@@ -1,10 +1,8 @@
 # Flint Chat — user guide
 
 Flint Chat is a standalone macOS desktop app for chatting with any model that
-OpenRouter serves, plus a read-only panel over the Flint swarm CLI that lives in
-the parent repository. This guide explains what the app does today. Where a
-feature is specified but not wired into the running server yet, the section says
-so explicitly.
+OpenRouter serves, plus a control panel over the Flint swarm CLI that lives in
+the parent repository. This guide explains what the app does today.
 
 ## Install and first run
 
@@ -287,20 +285,21 @@ Under the composer, pills open the generation options:
   styles.
 - **System prompt** — an extra system paragraph.
 
-Status: in progress. The frontend collects these values (`paramsForRequest()`
-in `public/js/params.js`) and sends them in the message body, but the server
-route does not yet apply them to the upstream request; the settings page does
-not yet persist them. Reasoning text streams as `reasoning` events and is
-displayed in a collapsible "Thinking" block, but is not saved on the message
-yet.
+The server applies these values (`lib/routes/chat.js`). Only the parameters you
+set are sent. A chat's values override its project's, which override the
+defaults in Settings → Models. Reasoning effort is sent only to models that
+support it, and web search only to OpenRouter models. Reasoning text is saved
+with the message and shown in a collapsible "Thinking" block.
+
+Custom styles are not implemented yet, so the Style menu is empty.
 
 **Compare** (sidebar → Compare models) asks 2–4 models the same prompt and
 streams their answers side by side, then "Keep this one" saves the winner into
 a normal chat.
 
-Status: in progress. The UI for Compare exists and calls
-`POST /api/compare` and `POST /api/compare/keep`, but the server endpoints
-have not landed yet, so Run shows an error until they do.
+Compare calls the models in parallel and saves nothing unless you keep a
+column. It works with OpenRouter models only; one model failing does not stop
+the others.
 
 ## Usage and budgets
 
@@ -316,12 +315,10 @@ ledger:
   and per-project budgets. The ledger also feeds `topChats`, per-model,
   per-project and per-kind tables.
 
-Status: in progress. `lib/usage.js`, `lib/routes/usage.js` (summary/events/
-export/delete and `/api/account`), `lib/account.js` and `lib/data.js` are
-written and unit-tested, but the dispatcher (`lib/routes/index.js`) does not
-register these routes yet, and no model call records ledger rows yet. Until
-the routes are wired, the dashboard pages show their
-"Not available yet" empty states.
+Every model call appends one row to the ledger, `usage/YYYY-MM.jsonl` in the
+data directory. When OpenRouter does not report a cost, the app estimates it
+from the model's list price and marks the row as estimated. Local connector
+models are recorded as free.
 
 Everything on the dashboard is real numbers from the ledger — nothing is
 invented client-side.
@@ -351,13 +348,8 @@ toast on failure.
 - **Data & privacy** — see below.
 - **About** — version, licence, links.
 
-Status: in progress. The setting controls exist and save through
-`PUT /api/settings`, but the backend currently accepts and persists only
-`apiKey`, `defaultModel`, `flintRoot` and `skillFolders`. The rest — theme,
-font size, profile, budgets, pinned models, auto-title and the rest of the
-schema in `lib/settingsSchema.js` — are sent but not yet stored, so they apply
-for the session and reset on reload. The Data & privacy destructive actions
-call routes that are not registered in the dispatcher yet.
+Settings are validated on the server (`lib/settingsSchema.js`): an unknown key
+or an out-of-range value is rejected with an error and nothing is saved.
 
 ## Swarm Mode
 
@@ -427,11 +419,10 @@ secrets, imports never restore secrets, and the destructive actions
 | Connector check shows `Failed · timed out` | No response within 10 s | Confirm the server is up and reachable from this machine |
 | Connector check 401/403: `Authentication failed (HTTP 401)` | Bad or missing Authorization header | Edit the connector's headers and test again |
 | Skills page says `Skills are not available yet` | `/api/skills` failed (e.g. stale server) | Restart the app; skill listing is served by the app server itself |
-| Usage page shows the "Not available yet" empty state | The metering routes are not registered in this build | The backend is still landing; see the Status: in progress notes |
+| Usage page shows "Usage data isn't available right now" | The server could not read the usage ledger | Click Retry. Check that the data directory is writable. |
 | `Monthly budget of $X reached — raise it in Settings → Usage, or pick a free model` (HTTP 402) | Hard stop enabled and the month's spend hit the cap | Raise the budget, disable the hard stop, or use a free/local model |
 | `swarm bridge returned non-JSON output` or `swarm bridge failed: …` | The bridge crashed or timed out | Check the flint checkout is complete and `.venv` exists; read the `stderr` in the response |
 | Window opens but nothing loads | The local server failed to start | Look at the error dialog's message; make sure port 45170 is free or let the app fall back |
-| `search is not available yet` in the palette | `GET /api/search` is not registered in this build | Status: in progress — search ships with the conversation-tools backend |
 
 ## Keyboard shortcuts
 

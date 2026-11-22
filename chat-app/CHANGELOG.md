@@ -87,18 +87,9 @@ First public release of the standalone app.
     workflow (unit tests + `public/js` syntax check; no Electron e2e in CI),
     and a screenshot capture harness (`scripts/screenshots/`).
 
-### Status: in progress
+### Not implemented yet
 
-- Generation params (temperature, top-p, max tokens, seed, reasoning, web
-  search, system prompt, style) are collected client-side but not yet applied
-  to upstream requests.
-- Usage/account/data routes and the settings schema exist and are unit-tested
-  but are not yet registered in the route dispatcher; the ledger does not yet
-  record rows from model calls.
-- Connector routes exist and are tested but are not yet registered in the
-  dispatcher.
-- Compare, transcription, styles, search, chat export, duplicate, edit and
-  branch-restore endpoints are called by the frontend but have no backend
-  routes yet.
-- The `title` SSE event (auto-title via a title model) is specified but not
-  emitted.
+- Branch history for edited or regenerated messages.
+- Auto-titles written by a title model.
+- Custom response styles.
+- Images and PDFs as project files (they can be attached to messages).

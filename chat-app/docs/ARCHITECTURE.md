@@ -3,8 +3,8 @@
 Flint Chat is a Chromium window (Electron) plus a single-process HTTP server
 that speaks JSON and SSE. The UI is plain browser JavaScript with no framework,
 no bundler and no build step. This document describes the system as it is
-right now in the code; sections that describe code that exists but is not yet
-wired into the running server say so with "Status: in progress."
+right now in the code. Features that are specified but not built are listed
+under "Not implemented" at the end.
 
 ## Process model
 
@@ -91,8 +91,9 @@ mic permission. Those are exactly the three functions in `preload.js`.
 | `lib/routes/projects.js` | Project CRUD and project-file add/delete (text only, 1 MB cap) |
 | `lib/routes/settings.js` | `GET/PUT /api/settings`: apiKey, defaultModel, flintRoot, skillFolders, key-source resolution |
 | `lib/routes/skills.js` | Thinnest skill routes: list, detail, create/update/delete, import, file read |
-| `lib/routes/connectors.js` | Connector routes: CRUD, test/test-all, import-mcp-json, tools list; not registered in the dispatcher yet |
-| `lib/routes/usage.js` | Usage/account/data routes: summary, events, export, DELETE, `/api/account`, `/api/data/*`; not registered yet |
+| `lib/routes/connectors.js` | Connector routes: CRUD, test/test-all, import-mcp-json, tools list |
+| `lib/routes/extras.js` | Search, chat export, duplicate, the compare stream and voice transcription |
+| `lib/routes/usage.js` | Usage/account/data routes: summary, events, export, DELETE, `/api/account`, `/api/data/*` |
 | `lib/routes/models.js` | `GET /api/models`: OpenRouter models plus openai-connector models, provider grouping |
 | `lib/routes/modelshelpers.js` | Connector-model lookup (`conn:…` ids) and streaming to a connector's chat/completions |
 | `lib/routes/swarm.js` | Swarm route plumbing: effective flint root, `runSwarm`, JSON-or-502 responses, known-repo check |
@@ -104,9 +105,9 @@ mic permission. Those are exactly the three functions in `preload.js`.
 | `lib/skills.js` | Skill sources, SKILL.md parsing, stable ids, sandboxed file reads, library CRUD/import, skill tools, corpus search |
 | `lib/mcp.js` | MCP client: Streamable HTTP JSON-RPC and stdio child processes, session reuse, 10-min idle kill |
 | `lib/connectors.js` | Connector store: validation, secret masking, the three check kinds, `.mcp.json` import, tool name mangling |
-| `lib/usage.js` | The usage ledger: `YYYY-MM.jsonl` append, aggregation, budgets, backfill-once; not wired into the server yet |
-| `lib/account.js` | OpenRouter `/key` + `/credits` mapping with a 60 s cache; not wired yet |
-| `lib/data.js` | Data & privacy backend: stats, export bundle (no secrets), import (no secrets), destructive helpers; not wired yet |
+| `lib/usage.js` | The usage ledger: `YYYY-MM.jsonl` append, aggregation, budgets, backfill-once |
+| `lib/account.js` | OpenRouter `/key` + `/credits` mapping with a 60 s cache |
+| `lib/data.js` | Data & privacy backend: stats, export bundle (no secrets), import (no secrets), destructive helpers |
 | `lib/settingsSchema.js` | Declarative settings schema (types/ranges) + `validateSettingsPatch`/`publicSettings`; not used by the route yet |
 | `lib/swarm.js` | Bridge wrapper: `execFile` of `<flintRoot>/.venv/bin/python bridge.py`, JSON parse, truncation |
 
@@ -153,8 +154,7 @@ mic permission. Those are exactly the three functions in `preload.js`.
 
 ## Request lifecycle of a chat message
 
-The numbered sequence below is the path of one user message. Steps that are
-behind a "Status: in progress" feature are marked; everything else is wired in
+The numbered sequence below is the path of one user message. Every step is wired in
 `server.js` / `lib/routes/chat.js` today.
 
 ```mermaid
@@ -213,9 +213,10 @@ chat. A tool that throws becomes `{"error": …}`. Tool results are capped at
 `ok:false, denied:true`. If the client disconnects, the loop aborts and the
 partial text is saved once. Usage is summed across rounds.
 
-Status: in progress — the `params` body field is sent by the frontend but not
-applied upstream yet, and no ledger record is written per call yet (the ledger
-exists in `lib/usage.js` but is not hooked into `handleStream`).
+Generation parameters are merged (chat over project over settings defaults) and
+added to the upstream body; only values that are set are sent. After the stream
+ends, one ledger row is written (`lib/usage.js`). A ledger failure never fails
+the chat.
 
 ## Storage layout on disk
 
@@ -362,25 +363,12 @@ stderr truncated to 4000 chars. In exchange, the app's blast radius over the
 swarm is bounded: it can only ask questions and queue tasks through the same
 CLI a human would run.
 
-## Status: in progress — summary
+## Not implemented
 
-- Generation params (`temperature`, `top_p`, `max_tokens`, `seed`, `reasoning`,
-  `webSearch`, `systemPrompt`, `style`) are collected client-side but not yet
-  applied to upstream requests (`lib/routes/chat.js` ignores `body.params`).
-- The metering ledger (`lib/usage.js`), the usage/account/data routes
-  (`lib/routes/usage.js`, `lib/account.js`, `lib/data.js`) exist and are unit-
-  tested, but are not registered in `lib/routes/index.js` and no model call
-  records a row yet.
-- The settings schema (`lib/settingsSchema.js`) exists, but
-  `lib/routes/settings.js` only persists `apiKey`, `defaultModel`, `flintRoot`
-  and `skillFolders`.
-- Connector routes (`lib/routes/connectors.js`) are written but not registered
-  in the dispatcher.
-- Compare (`POST /api/compare`, `/api/compare/keep`) and transcription
-  (`POST /api/transcribe`) are called by the frontend but have no backend
-  route yet.
-- Conversation tools (`/api/chats/:id/messages/:messageId/edit`,
-  `/api/chats/:id/branches/:branchId/restore`, `/api/chats/:id/duplicate`,
-  `/api/chats/:id/export`, `GET /api/search`) are called by the frontend but
-  have no backend route yet; the `title` SSE event is specified but not
-  emitted.
+- **Branch history.** Editing or regenerating replaces the tail of the chat; the
+  previous tail is not kept, so the branch switcher never appears.
+- **Auto-titles from a title model.** A chat's title is the first 60 characters
+  of its first message until you rename it.
+- **Custom styles.** There is no `/api/styles` route; the Style menu is empty.
+- **Images and PDFs as project files.** Project files are text. Images and PDFs
+  can be attached to individual messages.

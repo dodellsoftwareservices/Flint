@@ -1,10 +1,7 @@
 # HTTP API reference
 
 This reference is generated from the route code in `lib/routes/*.js` and
-`server.js`. Every route listed here exists in the code. Routes whose handler
-exists (with tests) but is not registered in the running dispatcher are marked
-"Status: in progress — not wired" — they return 404 from the live server until
-wired.
+`server.js`. Every route listed here exists in the code.
 
 Conventions:
 
@@ -191,9 +188,9 @@ Streams a reply. Body:
 - `model` may be omitted: resolution is
   `body.model → chat.model → project.model → settings.defaultModel →
   openrouter/auto`. A body `model` is stored as `chat.model`.
-- `params` (temperature/top_p/max_tokens/seed/reasoning/webSearch/
-  systemPrompt/style) is sent by the frontend but not yet applied upstream.
-  Status: in progress.
+- Generation parameters come from `chat.params`, then `project.params`, then
+  settings `defaultParams`. Only values that are set are added to the upstream
+  request.
 - A `"New chat"` title is replaced by the first 60 characters of the content.
 - Chatting with a `conn:...` model sends the request to the connector's
   `<resolvedBase>/chat/completions` with the connector's headers; no
@@ -229,15 +226,15 @@ name in `chat.allowedTools`. Response: `{ "ok": true }`.
 (Implementation: `server.js` regex dispatch → `handleApproval` in
 `lib/routes/chat.js`, backed by the per-instance `approvalRegistry`.)
 
-### Unimplemented chat routes (frontend calls them; no backend yet)
+### Conversation tools
 
-Status: in progress — these return 404 from the live server:
-
-- `POST /api/chats/:id/messages/:messageId/edit`
-- `POST /api/chats/:id/branches/:branchId/restore`
-- `POST /api/chats/:id/duplicate`
-- `GET /api/chats/:id/export?format=md|json`
-- `GET /api/search?q=...`
+| Method | Path | Notes |
+| --- | --- | --- |
+| `POST` | `/api/chats/:id/messages/:messageId/edit` | Body `{ content, model? }`. SSE stream. `messageId` must be a user message: the chat is truncated there, the text replaced, and the model answers again. 404 for an assistant message, 400 for empty text. |
+| `POST` | `/api/chats/:id/duplicate` | 201 `{ chat }`. Copies the messages under new ids and the attachment files on disk. |
+| `GET` | `/api/chats/:id/export?format=md\|json` | A download (`Content-Disposition: attachment`). 400 for any other format. |
+| `GET` | `/api/search?q=TEXT[&projectId=]` | `{ results: [{ chatId, title, projectId, messageId, role, snippet, at }] }`, newest first, at most 50. 400 when `q` is empty. |
+| `PUT` | `/api/chats/:id` | Also accepts `starred`, `archived` (booleans) and `params`. `GET /api/chats` lists starred chats first and hides archived ones unless `?archived=1`. |
 
 ## Projects
 
@@ -298,9 +295,9 @@ MB)`. Response `201`:
 
 404 `file not found` if the file wasn't there.
 
-(Note: the project-page frontend also calls `PUT /api/projects/:id/files/:fileId
-{ enabled }` to toggle a file out of context; that route is not registered
-yet. Status: in progress — `public/js/projects.js` line ~124 calls it.)
+`PUT /api/projects/:id/files/:fileId { enabled }` switches a file in or out of
+the project context without deleting it. Disabled files are left out of the
+system message.
 
 ## Skills
 
@@ -371,10 +368,6 @@ Errors: `400 "path is required"`, `403 "file not found inside skill folder"`,
 (Implementation: `lib/routes/skills.js` → `lib/skills.js`.)
 
 ## Connectors
-
-Status: in progress — `lib/routes/connectors.js` is complete and tested but is
-not yet registered in `lib/routes/index.js`; all of these return 404 from the
-live server until it is wired.
 
 A connector:
 
@@ -529,13 +522,6 @@ Response: the bridge's JSON.
 
 ## Usage, account, data
 
-Status: in progress — `lib/routes/usage.js`, `lib/account.js` and
-`lib/data.js` are written and unit-tested but not registered in the
-dispatcher; all of these return 404 from the live server until wired. The
-route `handle` signature takes `{ method, pathname, query, body, store, opts,
-ledger, apiKey, connectors }` and returns `{ status, json }` or
-`{ status, headers, body }` for downloads.
-
 ### `GET /api/account`
 
 Fetches OpenRouter `/key` and `/credits` with the resolved key (8 s timeout,
@@ -636,11 +622,15 @@ Requires `{ "confirm": "DELETE" }`. Deletes every chat and its attachments.
   `/vendor/` → 404.
 - Non-GET on non-API paths → 405.
 
-## Not-yet-existing endpoints (called by the frontend)
+## Compare and transcription
 
-Status: in progress — no backend route exists for any of these:
+| Method | Path | Notes |
+| --- | --- | --- |
+| `POST` | `/api/compare` | Body `{ content, models: [2–4 ids], projectId?, params? }`. One SSE stream; every event carries `model`: `start`, `delta`, `reasoning`, `done` (`{ text, ms, usage }`) or `error`, then a final `all_done`. Nothing is saved. OpenRouter models only. |
+| `POST` | `/api/compare/keep` | Body `{ content, model, text, projectId? }`. 201 `{ chat }`: a normal chat made from one column. |
+| `POST` | `/api/transcribe` | Body `{ audioBase64, format: "wav"\|"mp3", model }` → `{ text }`. 400 when the model cannot read audio, 413 above 25 MB, 60 s timeout. |
 
-- `POST /api/compare` and `POST /api/compare/keep` (`public/js/compare.js`).
-- `POST /api/transcribe` (`public/js/voice.js`, body
-  `{ audioBase64, format: "wav", model }`).
-- `GET /api/styles` plus styles CRUD (`public/js/params.js`).
+## Not implemented
+
+- `GET /api/styles` and styles CRUD (the frontend treats the 404 as "no styles").
+- `POST /api/chats/:id/branches/:branchId/restore` (branch history is not kept).
