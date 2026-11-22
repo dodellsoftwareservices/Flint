@@ -20,6 +20,14 @@ const connectorRoutes = require('./connectors');
 async function routeApi({ method, pathname, query, req, res, store, o, connectors, mcp }) {
   const parts = pathname.split('/').filter(Boolean); // e.g. ['api','projects','id']
 
+  // E1/E3: usage/account/data are handled by server.js after routeApi
+  // (they need the ledger + apiKey); don't 404 them here.
+  if (pathname.startsWith('/api/usage') ||
+      pathname.startsWith('/api/account') ||
+      pathname.startsWith('/api/data/')) {
+    return null;
+  }
+
   // GET /api/health
   if (method === 'GET' && pathname === '/api/health') {
     return { json: { ok: true } };
@@ -159,6 +167,11 @@ async function routeApi({ method, pathname, query, req, res, store, o, connector
     if (parts.length === 4 && parts[3] === 'files' && method === 'POST') {
       const body = await readJsonBody(req);
       return projectRoutes.addProjectFile(store, pid, body);
+    }
+    // PUT /api/projects/:id/files/:fileId { enabled: bool } (E2)
+    if (parts.length === 5 && parts[3] === 'files' && method === 'PUT') {
+      const body = await readJsonBody(req);
+      return projectRoutes.updateProjectFileEnabled(store, pid, parts[4], body);
     }
     if (parts.length === 5 && parts[3] === 'files' && method === 'DELETE') {
       return projectRoutes.deleteProjectFile(store, pid, parts[4]);

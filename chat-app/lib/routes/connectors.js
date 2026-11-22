@@ -6,6 +6,7 @@
 // its own. Not registered anywhere — wired into the dispatcher later.
 
 const { createConnectorStore, runCheck, safeList, maskConnector, importMcpJson } = require('../connectors');
+const { validateConnectors } = require('./chat');
 
 // Build a store bound to dataDir + mcp manager.
 function makeStore(dataDir, mcp) {
@@ -138,4 +139,4 @@ async function handle({ method, pathname, query, body, store, opts, connectors, 
   return { status: 404, json: { error: 'not found' } };
 }
 
-module.exports = { handle, makeStore };
+module.exports = { handle, makeStore, validateConnectors };

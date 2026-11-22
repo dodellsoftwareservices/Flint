@@ -114,7 +114,8 @@ export function openShortcutsSheet() {
 }
 
 export function setupShortcutsSheet() {
-  $('btn-shortcuts').addEventListener('click', () => openShortcutsSheet());
+  const b = $('btn-shortcuts');
+  if (b) b.addEventListener('click', () => openShortcutsSheet());
   $('shortcuts-close').addEventListener('click', () => closeShortcutsSheet());
   $('shortcuts-backdrop').addEventListener('click', (e) => {
     if (e.target === $('shortcuts-backdrop')) closeShortcutsSheet();

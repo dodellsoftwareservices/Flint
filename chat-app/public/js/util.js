@@ -56,15 +56,29 @@ export function relativeTime(iso) {
   if (!iso) return '';
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return '';
-  const diff = Date.now() - t;
+  const now = new Date();
+  const diff = now.getTime() - t;
   const min = Math.floor(diff / 60000);
   if (min < 1) return 'now';
   if (min < 60) return min + 'm';
   const hr = Math.floor(min / 60);
   if (hr < 24) return hr + 'h';
-  const d = Math.floor(hr / 24);
-  if (d < 7) return d + 'd';
-  return new Date(iso).toLocaleDateString();
+  const d = new Date(t);
+  const dayDiff = Math.floor((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  if (dayDiff === 1) return 'yesterday';
+  if (dayDiff < 7) return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()];
+  if (d.getFullYear() === now.getFullYear()) {
+    return d.toLocaleDateString([], { day: 'numeric', month: 'short' }); // 12 Nov
+  }
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }); // 12 Nov 2025
+}
+
+/** Full date-time for tooltips: "12 Nov 2025, 14:03". */
+export function fullDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 export function fmtSecAgo(unixSec) {
@@ -82,16 +96,63 @@ export function fmtSecAgo(unixSec) {
   return new Date(t).toLocaleDateString();
 }
 
+/* ---------- toasts ----------
+   Error toasts stack bottom-centre, auto-dismiss after 6 s (pause on
+   hover), cap at 3 visible, each with a close button, and never show
+   the same message twice in a row within 2 s. */
+let lastToastMsg = null;
+let lastToastAt = 0;
+let toastTimers = new Map(); // el -> timeout id
+
+function dismissToast(elNode) {
+  const t = toastTimers.get(elNode);
+  if (t) { clearTimeout(t); toastTimers.delete(elNode); }
+  if (!elNode.parentNode) return;
+  elNode.classList.add('leaving');
+  setTimeout(() => elNode.remove(), 260);
+}
+
 export function toast(msg, isError) {
-  const el = document.createElement('div');
-  el.className = 'toast' + (isError ? ' error' : '');
-  el.textContent = msg;
-  $('toasts').appendChild(el);
-  setTimeout(() => {
-    el.style.opacity = '0';
-    el.style.transition = 'opacity .3s ease';
-    setTimeout(() => el.remove(), 320);
-  }, 2600);
+  const text = String(msg);
+  const now = Date.now();
+  if (text === lastToastMsg && now - lastToastAt < 2000) return; // dedupe
+  lastToastMsg = text;
+  lastToastAt = now;
+  const host = $('toasts');
+  if (!host) return;
+  // cap at 3 visible (oldest leaves first)
+  while (host.children.length >= 3) dismissToast(host.firstElementChild);
+
+  const node = document.createElement('div');
+  node.className = 'toast' + (isError ? ' error' : '');
+  node.setAttribute('role', isError ? 'alert' : 'status');
+  const label = document.createElement('span');
+  label.className = 'toast-msg';
+  label.textContent = text;
+  node.appendChild(label);
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.title = 'Dismiss';
+  close.setAttribute('aria-label', 'Dismiss notification');
+  close.textContent = '✕';
+  close.addEventListener('click', () => dismissToast(node));
+  node.appendChild(close);
+  host.appendChild(node);
+
+  let timer = setTimeout(() => dismissToast(node), 6000);
+  toastTimers.set(node, timer);
+  // pause on hover
+  node.addEventListener('mouseenter', () => {
+    const t = toastTimers.get(node);
+    if (t) { clearTimeout(t); toastTimers.delete(node); }
+  });
+  node.addEventListener('mouseleave', () => {
+    if (!toastTimers.has(node) && node.parentNode) {
+      const t2 = setTimeout(() => dismissToast(node), 6000);
+      toastTimers.set(node, t2);
+    }
+  });
 }
 
 export function autoGrow(textarea) {
@@ -109,6 +170,22 @@ export function updateSendState() {
   btn.classList.toggle('can-send', hasText);
   btn.disabled = blocked;
   btn.title = blocked ? 'Remove the flagged attachment' : (hasText ? 'Send' : 'Send');
+}
+
+/** Shared page header: 22px title, 13px dim one-line description under it,
+    actions right-aligned on the same row, 24px gap below. */
+export function pageHeader(title, sub, actions) {
+  const head = el('div', { class: 'page-head page-head-consolidated' });
+  const txt = el('div', { class: 'page-head-text' });
+  txt.appendChild(el('h2', { text: title }));
+  if (sub) txt.appendChild(el('p', { class: 'page-sub', text: sub }));
+  head.appendChild(txt);
+  if (actions && actions.length) {
+    const acts = el('div', { class: 'page-actions' });
+    actions.forEach((a) => acts.appendChild(a));
+    head.appendChild(acts);
+  }
+  return head;
 }
 
 /**

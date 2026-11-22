@@ -47,7 +47,6 @@ async function init() {
   setupVoice();
   setupTitleSync();
   setupNativeMenu();
-  bindToastClose();
 
   // dialog helpers for sidebar project menus (avoids a module cycle)
   window.__flintDialogHelpers = () => import('./dialog.js').then((m) => ({
@@ -123,9 +122,7 @@ async function init() {
 }
 
 function bindToastClose() {
-  $('toasts').addEventListener('click', (e) => {
-    if (e.target.classList.contains('toast')) e.target.remove();
-  });
+  // toasts now manage their own close buttons + auto-dismiss in util.js
 }
 
 document.addEventListener('DOMContentLoaded', init);

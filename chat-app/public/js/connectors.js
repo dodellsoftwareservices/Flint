@@ -5,7 +5,7 @@
    ============================================================ */
 import { api, jsonOpts } from './api.js';
 import { state } from './state.js';
-import { $, el, toast, relativeTime } from './util.js';
+import { $, el, toast, relativeTime, pageHeader } from './util.js';
 import { confirmDialog } from './dialog.js';
 
 /* ---------------- cached connectors ---------------- */
@@ -52,8 +52,8 @@ export function statusDot(c) {
 }
 
 export function connectorTransport(c) {
-  if (c && c.kind === 'mcp' && c.transport === 'stdio') return 'stdio';
-  if (c && c.kind === 'mcp') return 'http';
+  if (c && c.kind === 'mcp' && c.transport === 'stdio') return 'Local command';
+  if (c && c.kind === 'mcp') return 'HTTP';
   return c ? c.kind : '';
 }
 
@@ -100,23 +100,26 @@ export function closeConnectorsPage() {
   $('pane-chat').classList.remove('hidden');
 }
 
+const PLUS_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>';
+
+function addConnectorBtn() {
+  const b = el('button', {
+    type: 'button', class: 'primary-btn',
+    onclick: () => { formState = { mode: 'add', data: emptyModel() }; importOpen = false; griffinOpen = false; renderConnectorsPage(); }
+  });
+  const span = el('span', { class: 'btn-label' });
+  span.innerHTML = PLUS_ICON;
+  span.appendChild(document.createTextNode(' Add connector'));
+  b.appendChild(span);
+  return b;
+}
+
 function renderConnectorsPage() {
   const body = $('connectors-body');
   body.textContent = '';
 
-  // page header: title + one-line description, actions on the right
-  const head = el('div', { class: 'page-head' });
-  const headTxt = el('div', {});
-  headTxt.appendChild(el('h2', { text: 'Connectors' }));
-  headTxt.appendChild(el('p', { class: 'page-sub', text: 'MCP servers the assistant can call as tools — connected locally, no cloud.' }));
-  head.appendChild(headTxt);
-  const headActions = el('div', { class: 'page-actions' });
-  headActions.appendChild(el('button', {
-    type: 'button', class: 'primary-btn', text: '+ Add connector',
-    onclick: () => { formState = { mode: 'add', data: emptyModel() }; importOpen = false; griffinOpen = false; renderConnectorsPage(); }
-  }));
-  head.appendChild(headActions);
-  body.appendChild(head);
+  // shared page header: title + one-line description, actions on the right
+  body.appendChild(pageHeader('Connectors', 'MCP servers the assistant can call as tools — connected locally, no cloud.', [addConnectorBtn()]));
 
   const toolbar = el('div', { class: 'connectors-toolbar' });
   toolbar.appendChild(el('button', {
@@ -130,9 +133,13 @@ function renderConnectorsPage() {
   body.appendChild(toolbar);
 
   if (connectorsUnavailable) {
-    body.appendChild(el('div', { class: 'empty-hint' }, [
-      el('p', { text: 'Connectors are not available yet — they will appear here once MCP support is set up.' })
-    ]));
+    import('./usage.js').then((m) => {
+      body.appendChild(m.emptyStateEl({
+        icon: 'plug',
+        text: 'Connectors aren\'t available right now — the MCP service may be starting up.',
+        onRetry: () => openConnectorsPage()
+      }));
+    });
     return;
   }
 
@@ -144,7 +151,7 @@ function renderConnectorsPage() {
   if (!connectorsCache.length) {
     listWrap.appendChild(el('div', { class: 'empty-hint' }, [
       el('p', { text: 'No connectors yet — add one to give the assistant access to an MCP server.' }),
-      el('button', { type: 'button', class: 'primary-btn', text: 'Add connector', onclick: () => { formState = { mode: 'add', data: emptyModel() }; importOpen = false; griffinOpen = false; renderConnectorsPage(); } })
+      addConnectorBtn()
     ]));
   } else {
     connectorsCache.forEach((c) => listWrap.appendChild(renderConnectorCard(c)));
@@ -153,6 +160,22 @@ function renderConnectorsPage() {
 }
 
 /* ---------------- connector card ---------------- */
+function isStdio(c) {
+  return !!(c && c.kind === 'mcp' && c.transport === 'stdio');
+}
+
+/** The "address" line for a connector: command line (monospace) + working
+    folder for stdio, or the URL for everything else. */
+function connectorAddress(c) {
+  if (isStdio(c)) {
+    const cmd = (c.stdio && c.stdio.command) || '';
+    const args = getArgsStr(c.stdio && c.stdio.args);
+    const line = (cmd + (args ? ' ' + args : '')).trim();
+    return { line: line || 'local stdio command', sub: (c.stdio && c.stdio.cwd) || '' };
+  }
+  return { line: c.url || '', sub: '' };
+}
+
 function renderConnectorCard(c) {
   const card = el('div', { class: 'connector-card' });
   const head = el('div', { class: 'connector-card-head' });
@@ -161,17 +184,20 @@ function renderConnectorCard(c) {
   head.appendChild(el('span', { class: 'connector-kind', text: c.kind === 'mcp' ? connectorTransport(c) : c.kind }));
   card.appendChild(head);
 
-  if (c.kind === 'mcp' && c.transport === 'stdio') {
-    const cmd = c.stdio && c.stdio.command;
-    card.appendChild(el('div', { class: 'connector-url', text: cmd ? (cmd + ' ' + getArgsStr(c.stdio.args)) : 'local stdio command', title: cmd }));
-  } else if (c.url) {
-    card.appendChild(el('div', { class: 'connector-url', text: c.url, title: c.url }));
+  const addr = connectorAddress(c);
+  if (addr.line || addr.sub) {
+    const addrBox = el('div', { class: 'connector-addr' });
+    const lineEl = el('div', { class: 'connector-url' + (isStdio(c) ? ' mono' : ''), text: addr.line, title: addr.line });
+    addrBox.appendChild(lineEl);
+    if (addr.sub) addrBox.appendChild(el('div', { class: 'connector-url-sub dim', text: addr.sub, title: addr.sub }));
+    card.appendChild(addrBox);
   }
 
   const check = el('div', { class: 'connector-check' });
   const ck = c.lastCheck;
   if (ck) {
-    check.appendChild(el('span', { text: (ck.ok ? 'OK' : 'Failed') + (ck.summary ? ' — ' + ck.summary : '') }));
+    const summary = ck.summary && /null/.test(String(ck.summary)) ? '' : (ck.summary || '');
+    check.appendChild(el('span', { text: (ck.ok ? 'Connected' : 'Failed') + (summary ? ' — ' + summary : '') }));
     if (ck.ms != null) check.appendChild(el('span', { class: 'dim', text: Math.round(ck.ms) + ' ms' }));
     const t = lastCheckMs(c);
     if (t) check.appendChild(el('span', { class: 'dim', text: '· ' + t }));
@@ -224,25 +250,81 @@ function getArgsStr(args) {
   return Array.isArray(args) ? args.join(' ') : String(args || '');
 }
 
+/** Key used in check-detail maps for a tool (slug or raw name). */
+function toolKey(t) {
+  const name = (t && t.name) || t || '';
+  return String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_');
+}
+
 function renderConnectorDetail(c) {
   const wrap = el('div');
   const detail = c.lastCheck && c.lastCheck.detail;
   if (c.kind === 'mcp') {
-    wrap.appendChild(el('div', { class: 'connector-meta-row', text: c.id + (c.transport === 'stdio' ? ' · stdio (' + ((c.stdio && c.stdio.command) || '') + ')' : ' · ' + (c.url || '')) }));
+    const addr = connectorAddress(c);
+    const meta = el('div', { class: 'connector-meta-row' });
+    meta.appendChild(el('span', { text: c.id + ' · ' + connectorTransport(c) }));
+    const addrLine = el('div', { class: 'mono', text: addr.line || '' });
+    if (addr.sub) addrLine.title = addr.sub;
+    meta.appendChild(addrLine);
+    wrap.appendChild(meta);
     const toolsEl = el('div', { class: 'connector-chips' });
     toolsEl.appendChild(el('span', { class: 'connector-meta-row', text: 'Tools:' }));
     wrap.appendChild(toolsEl);
     if (c.enabled !== false) {
       getConnectorTools(c.id).then((tools) => {
         const list = Array.isArray(tools) ? tools : [];
-        if (!list.length) toolsEl.appendChild(el('span', { class: 'connector-chip', text: '—' }));
-        list.forEach((t) => toolsEl.appendChild(el('span', { class: 'connector-chip', text: t.name || t })));
+        if (!list.length) { toolsEl.appendChild(el('span', { class: 'connector-chip', text: '—' })); return; }
+        const toolsBox = el('div', { class: 'connector-chips' });
+        const MAX = 12;
+        const visible = list.slice(0, MAX);
+        const extra = list.length - visible.length;
+        const toolIsReadOnly = (t) => {
+          const chk = c.lastCheck && c.lastCheck.detail;
+          if (!chk || typeof chk !== 'object') return false;
+          const rec = chk[t.name || t] || chk[toolKey(t)];
+          if (!rec || typeof rec !== 'object') return false;
+          return rec.readOnly === true || rec.readonly === true || rec.read_only === true || rec.access === 'read' || rec.mode === 'read';
+        };
+        visible.forEach((t) => {
+          const name = (t && t.name) || t;
+          const chip = el('span', { class: 'connector-chip tool-chip' });
+          chip.appendChild(el('span', { class: 'tool-chip-name', text: name, title: name }));
+          if (toolIsReadOnly(t)) chip.appendChild(el('span', { class: 'tool-chip-read', text: 'read' }));
+          toolsBox.appendChild(chip);
+        });
+        toolsEl.appendChild(toolsBox);
+        if (extra > 0) {
+          const moreWrap = el('span', { class: 'connector-more' });
+          const moreBtn = el('button', { type: 'button', class: 'cf-tiny connector-more-btn', text: '+' + extra + ' more' });
+          const extraBox = el('span', { class: 'connector-chips hidden' });
+          list.slice(MAX).forEach((t) => {
+            const name = (t && t.name) || t;
+            const chip = el('span', { class: 'connector-chip tool-chip' });
+            chip.appendChild(el('span', { class: 'tool-chip-name', text: name, title: name }));
+            if (toolIsReadOnly(t)) chip.appendChild(el('span', { class: 'tool-chip-read', text: 'read' }));
+            extraBox.appendChild(chip);
+          });
+          moreBtn.addEventListener('click', () => {
+            const isOpen = !extraBox.classList.contains('hidden');
+            if (isOpen) {
+              extraBox.classList.add('hidden');
+              moreBtn.textContent = '+' + extra + ' more';
+            } else {
+              extraBox.classList.remove('hidden');
+              moreBtn.textContent = 'show less';
+            }
+          });
+          moreWrap.appendChild(moreBtn);
+          toolsEl.appendChild(moreWrap);
+          toolsEl.appendChild(extraBox);
+        }
       }).catch(() => { toolsEl.appendChild(el('span', { class: 'connector-chip', text: 'unavailable' })); });
     }
   } else if (detail) {
     const rows = el('div', { class: 'connector-chips' });
     Object.keys(detail).forEach((k) => {
       let val = detail[k];
+      if (val == null) return;              // never render "null"
       if (Array.isArray(val)) val = val.slice(0, 50).join(', ');
       else if (typeof val === 'object') val = JSON.stringify(val);
       rows.appendChild(el('span', { class: 'connector-chip', text: k + ': ' + val }));

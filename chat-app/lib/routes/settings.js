@@ -7,6 +7,7 @@ const path = require('node:path');
 
 const { resolveApiKey } = require('./chat');
 const { defaultCorpusSkillFolder } = require('../skills');
+const { validateSettingsPatch } = require('../settingsSchema');
 
 const DEFAULT_MODEL = 'openrouter/auto';
 
@@ -20,7 +21,23 @@ function getSettings(store, opts) {
     defaultModel: s.defaultModel || DEFAULT_MODEL,
     flintRoot: effRoot,
     skillFolders: effectiveSkillFoldersSetting(store),
+    ...publicExtraFields(s),
   };
+}
+
+// Every schema field is echoed back except apiKey (never leaks) — E3: the
+// settings page reads profile/budget/defaultParams/… from GET /api/settings.
+function publicExtraFields(s) {
+  const out = {};
+  if (s.profile && typeof s.profile === 'object') out.profile = s.profile;
+  if (s.budget && typeof s.budget === 'object') out.budget = s.budget;
+  if (s.defaultParams && typeof s.defaultParams === 'object') out.defaultParams = s.defaultParams;
+  if (s.projectBudgets && typeof s.projectBudgets === 'object') out.projectBudgets = s.projectBudgets;
+  for (const key of ['theme', 'fontSize', 'sendWithEnter', 'startPage', 'autoTitle', 'titleModel',
+    'pinnedModels', 'hiddenProviders', 'pythonPath']) {
+    if (s[key] !== undefined) out[key] = s[key];
+  }
+  return out;
 }
 
 // B1: on first run (settings.skillFolders undefined) auto-add the corpus skill
@@ -37,6 +54,7 @@ function effectiveSkillFoldersSetting(store) {
 }
 
 function putSettings(store, opts, body) {
+  const cur = store.getSettings();
   const patch = {};
   if (body.apiKey !== undefined) {
     if (body.apiKey === null) patch.apiKey = '';
@@ -68,6 +86,18 @@ function putSettings(store, opts, body) {
       validated.push(p);
     }
     patch.skillFolders = validated;
+  }
+
+  // E3: everything else validates against the schema (unknown keys → 400).
+  const rest = {};
+  for (const key of Object.keys(body)) {
+    if (['apiKey', 'defaultModel', 'flintRoot', 'skillFolders'].includes(key)) continue;
+    rest[key] = body[key];
+  }
+  if (Object.keys(rest).length) {
+    const v = validateSettingsPatch(rest, cur);
+    if (!v.ok) throw Object.assign(new Error(v.error), { status: 400 });
+    Object.assign(patch, v.value);
   }
   store.saveSettings(patch);
   return getSettings(store, opts);

@@ -4,7 +4,7 @@
    ============================================================ */
 import { api, jsonOpts } from './api.js';
 import { state } from './state.js';
-import { $, el, toast, fmtBytes } from './util.js';
+import { $, el, toast, fmtBytes, pageHeader } from './util.js';
 import { renderMarkdown } from './markdown.js';
 import { confirmDialog } from './dialog.js';
 
@@ -67,9 +67,13 @@ export async function openSkillsPage() {
   setPageView('skills', 'Skills');
   await loadSkills();
   if (!skillsLoaded) {
-    $('skills-heading').textContent = 'Skills';
     $('skills-body').textContent = '';
-    $('skills-body').appendChild(el('p', { class: 'dim skills-unavailable' }, 'Skills are not available yet'));
+    const { emptyStateEl } = await import('./usage.js');
+    $('skills-body').appendChild(emptyStateEl({
+      icon: 'skills',
+      text: 'Skills aren\'t available right now — the skills service may be starting up.',
+      onRetry: () => openSkillsPage()
+    }));
     return;
   }
   renderSkillsPage();
@@ -85,20 +89,12 @@ export function closeSkillsPage() {
 }
 
 function renderSkillsPage() {
-  $('skills-heading').textContent = 'Skills';
   const body = $('skills-body');
   body.textContent = '';
 
-  // page header: title + one-line description, action on the right
-  const head = el('div', { class: 'page-head' });
-  const headTxt = el('div', {});
-  headTxt.appendChild(el('h2', { text: 'Skills' }));
-  headTxt.appendChild(el('p', { class: 'page-sub', text: 'Folders of text the assistant can read — attach them to projects or chats.' }));
-  head.appendChild(headTxt);
-  const headActions = el('div', { class: 'page-actions' });
-  headActions.appendChild(el('button', { type: 'button', class: 'primary-btn', text: 'New skill', onclick: () => openNewSkillForm() }));
-  head.appendChild(headActions);
-  body.appendChild(head);
+  // shared page header: title + one-line description, action on the right
+  body.appendChild(pageHeader('Skills', 'Folders of text the assistant can read — attach them to projects or chats.',
+    [el('button', { type: 'button', class: 'primary-btn', text: 'New skill', onclick: () => openNewSkillForm() })]));
   // sources + "Add folder…"
   const srcBox = el('div', { class: 'skills-sources' });
   const srcTitle = el('div', { class: 'skills-sources-title' }, 'Sources');

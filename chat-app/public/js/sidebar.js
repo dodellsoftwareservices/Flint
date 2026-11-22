@@ -4,12 +4,12 @@
    ============================================================ */
 import { api, jsonOpts } from './api.js';
 import { state, set } from './state.js';
-import { $, toast, relativeTime, el } from './util.js';
+import { $, toast, relativeTime, fullDateTime, el } from './util.js';
 import { confirmDialog, promptDialog } from './dialog.js';
 
 let currentPageView = null;   // { kind, label } or null
 let activeProjectId = null;   // project filter for the chat list
-let navActive = null;         // 'skills' | 'connectors' | 'compare' | null
+let navActive = null;         // 'skills' | 'connectors' | 'compare' | 'usage' | null
 let sidebarCollapsed = false;
 
 /* ============================================================
@@ -31,6 +31,8 @@ export function renderProjects() {
   const wrap = $('projects-list');
   if (!wrap) return;
   wrap.textContent = '';
+  // "All chats" row first — shows every chat, always present.
+  wrap.appendChild(allChatsRow());
   const list = state.projects.slice();
   if (!list.length) {
     const none = document.createElement('div');
@@ -38,9 +40,18 @@ export function renderProjects() {
     none.style.cssText = 'padding:4px 10px;font-size:12px;';
     none.textContent = 'No projects yet — create one to group chats.';
     wrap.appendChild(none);
+    syncActiveState();
     return;
   }
-  // group by Project.group; ungrouped projects come first
+  // chat counts per project (loaded state.chats may be empty if the API
+  // hasn't returned yet; count what we know)
+  const counts = {};
+  (state.chats || []).forEach((c) => {
+    if (c.projectId) counts[c.projectId] = (counts[c.projectId] || 0) + 1;
+  });
+  const chatCountFor = (pid) => counts[pid] || 0;
+
+  // Order: "All chats" row first, then ungrouped projects, then each group.
   const groups = new Map();
   const ungrouped = [];
   list.forEach((p) => {
@@ -52,14 +63,36 @@ export function renderProjects() {
       ungrouped.push(p);
     }
   });
-  appendProjectGroup(wrap, ungrouped, null);
-  groups.forEach((plist, g) => appendProjectGroup(wrap, plist, g));
+  ungrouped.forEach((p) => wrap.appendChild(projectItem(p, chatCountFor(p.id))));
+  groups.forEach((plist, g) => appendProjectGroup(wrap, plist, g, chatCountFor));
+  syncActiveState();
 }
 
-function appendProjectGroup(wrap, projects, groupName) {
+function allChatsRow() {
+  const row = el('button', {
+    class: 'side-item all-chats-row' + (!activeProjectId && !state.currentChat ? ' active' : ''),
+    type: 'button',
+    dataset: { allChats: '1' },
+    title: 'All chats',
+    onclick: () => {
+      setActiveProject(null);
+      loadChats(null);
+      if (!$('pane-project').classList.contains('hidden')) {
+        import('./projects.js').then((m) => m.closeProjectView());
+      } else {
+        syncActiveState();
+      }
+    }
+  });
+  row.appendChild(el('span', { class: 'item-title', text: 'All chats' }));
+  return row;
+}
+
+
+function appendProjectGroup(wrap, projects, groupName, chatCountFor) {
   if (!projects.length) return;
   if (groupName === null) {
-    projects.forEach((p) => wrap.appendChild(projectItem(p)));
+    projects.forEach((p) => wrap.appendChild(projectItem(p, chatCountFor)));
     return;
   }
   const head = document.createElement('button');
@@ -73,9 +106,10 @@ function appendProjectGroup(wrap, projects, groupName) {
   caret.textContent = '▼';
   head.appendChild(caret);
   head.appendChild(document.createTextNode(groupName));
+  const totalCount = projects.reduce((acc, p) => acc + (chatCountFor ? chatCountFor(p.id) : 0), 0);
   const count = document.createElement('span');
   count.className = 'pg-count';
-  count.textContent = String(projects.length);
+  count.textContent = String(totalCount);
   head.appendChild(count);
 
   // collapse state remembered per group
@@ -107,13 +141,13 @@ function appendProjectGroup(wrap, projects, groupName) {
 
   const body = document.createElement('div');
   body.className = 'pg-body';
-  projects.forEach((p) => body.appendChild(projectItem(p)));
+  projects.forEach((p) => body.appendChild(projectItem(p, chatCountFor)));
   wrap.appendChild(body);
 }
 
-function projectItem(p) {
+function projectItem(p, chatCountFor) {
   const item = el('button', {
-    class: 'side-item' + (activeProjectId === p.id ? ' active' : ''),
+    class: 'side-item project-item' + (activeProjectId === p.id ? ' active' : ''),
     type: 'button',
     dataset: { projectId: p.id },
     title: p.name || p.id,
@@ -124,7 +158,11 @@ function projectItem(p) {
   });
   const title = el('span', { class: 'item-title', text: p.name || p.id });
   item.appendChild(title);
+  const count = chatCountFor ? chatCountFor(p.id) : 0;
+  item.appendChild(el('span', { class: 'item-count dim', text: String(count) }));
+  item.appendChild(el('span', { class: 'item-dots', role: 'button', tabindex: '0', 'aria-label': 'Actions for ' + (p.name || p.id), title: 'Project actions', text: '⋯' }));
   item.addEventListener('click', (e) => {
+    e.stopPropagation();
     if (!e.defaultPrevented) openProjectFromSidebar(p.id);
   });
   // drag: projects between groups / chats between projects
@@ -137,23 +175,26 @@ function projectItem(p) {
   });
   item.addEventListener('dragend', () => item.classList.remove('dragging'));
 
-  // ⋯ menu for keyboard users: move to group / new group
+  // ⋯ menu for keyboard users: Open / Rename / Move to group ▸ / Delete
   item.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     openProjectMenu(p, e.clientX, e.clientY);
   });
-  const dots = document.createElement('button');
-  dots.type = 'button';
-  dots.className = 'item-dots';
-  dots.title = 'Project actions';
-  dots.setAttribute('aria-label', 'Actions for ' + (p.name || p.id));
-  dots.textContent = '⋯';
-  dots.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    ev.preventDefault();
-    openProjectMenu(p, ev.clientX, ev.clientY);
-  });
-  item.appendChild(dots);
+  const dots = item.querySelector('.item-dots');
+  if (dots) {
+    dots.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      openProjectMenu(p, ev.clientX, ev.clientY);
+    });
+    dots.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.stopPropagation();
+        ev.preventDefault();
+        openProjectMenu(p, ev.clientX, ev.clientY);
+      }
+    });
+  }
 
   // drop a chat onto this project to move it here
   item.addEventListener('dragover', (e) => {
@@ -205,7 +246,7 @@ function openProjectMenu(p, x, y) {
 
 async function openProjectMenuAsync(p, x, y) {
   const helpers = await dialogHelpers();
-  const { promptDialog } = helpers;
+  const { promptDialog, confirmDialog } = helpers;
   const menu = el('div', { id: 'project-menu', role: 'menu', 'aria-label': 'Project actions' });
   document.body.appendChild(menu);
   const btn = (label, fn, cls) => {
@@ -213,17 +254,53 @@ async function openProjectMenuAsync(p, x, y) {
     menu.appendChild(b);
     return b;
   };
-  btn('Move to group…', async () => {
+  btn('Open', () => { menu.remove(); openProjectFromSidebar(p.id); });
+  btn('Rename', async () => {
     menu.remove();
-    const g = await promptDialog('Group for "' + (p.name || p.id) + '"', { value: p.group || '', placeholder: 'e.g. Work' });
-    if (g == null) return;
-    moveProjectGroup(p.id, g.trim());
+    const name = await promptDialog('Rename project', { value: p.name || p.id, required: false });
+    if (name == null || !name.trim()) return;
+    api('/api/projects/' + p.id, jsonOpts('PUT', { name: name.trim() }))
+      .then(() => { loadProjects(); toast('Project renamed'); if (state.editingProject && state.editingProject.id === p.id) state.editingProject.name = name.trim(); })
+      .catch((e) => toast('Could not rename project: ' + e.message, true));
   });
   const groups = Array.from(new Set(state.projects.map((x) => (x.group || '').trim()).filter(Boolean)));
-  groups.forEach((g) => {
-    btn('Move to ▸ ' + g, () => { menu.remove(); moveProjectGroup(p.id, g); });
-  });
-  if (p.group) btn('Move to Ungrouped', () => { menu.remove(); moveProjectGroup(p.id, ''); });
+  if (groups.length) {
+    const moveBtn = btn('Move to group', '▸', null);
+    const sub = el('div', { class: 'cm-submenu hidden' });
+    groups.forEach((g) => {
+      sub.appendChild(el('button', {
+        type: 'button', class: 'cm-item', role: 'menuitem',
+        text: g,
+        onclick: () => { menu.remove(); moveProjectGroup(p.id, g); }
+      }));
+    });
+    if (p.group) {
+      sub.appendChild(el('button', {
+        type: 'button', class: 'cm-item', role: 'menuitem',
+        text: 'Ungrouped',
+        onclick: () => { menu.remove(); moveProjectGroup(p.id, ''); }
+      }));
+    }
+    moveBtn.appendChild(sub);
+    moveBtn.addEventListener('mouseenter', () => sub.classList.remove('hidden'));
+    moveBtn.addEventListener('mouseleave', () => sub.classList.add('hidden'));
+  } else if (p.group) {
+    btn('Move to Ungrouped', () => { menu.remove(); moveProjectGroup(p.id, ''); });
+  }
+  btn('Delete', async () => {
+    menu.remove();
+    const ok = await confirmDialog('Delete project "' + (p.name || p.id) + '"? Its chats stay in the chat list.', { confirmLabel: 'Delete', danger: true });
+    if (!ok) return;
+    try {
+      await api('/api/projects/' + p.id, { method: 'DELETE' });
+      if (state.selectedProjectId === p.id) setActiveProject(null);
+      if (state.editingProject && state.editingProject.id === p.id) state.editingProject = null;
+      loadProjects();
+      toast('Project deleted');
+    } catch (e) {
+      toast('Could not delete project: ' + e.message, true);
+    }
+  }, 'danger');
   const vw = window.innerWidth, vh = window.innerHeight;
   menu.style.left = Math.min(x, vw - 190) + 'px';
   menu.style.top = Math.min(y, vh - 40) + 'px';
@@ -302,6 +379,7 @@ function renderChatsList(showArchived) {
   if (showArchived) {
     $('chats-section-hint').classList.add('hidden');
     appendChatGroup(wrap, state.chats.filter((c) => c.archived), showArchived);
+    syncActiveState();
     return;
   }
   const sorted = sortChats(state.chats, false);
@@ -316,17 +394,30 @@ function renderChatsList(showArchived) {
   $('btn-archived').classList.toggle('hidden', !state.chats.some((c) => c.archived));
   if (!hasAny) {
     wrap.appendChild(el('div', { class: 'chats-none dim', style: { padding: '6px 10px', fontSize: '12.5px' }, text: 'No chats yet.' }));
+    syncActiveState();
     return;
   }
-  if (starred.length) {
+  // sub-headers in the same small-caps style as the section titles: "Starred"
+  // always has one; the rest live under "Recent". Hide both when nothing is
+  // starred (the section header "Chats" covers the list then).
+  const showStarredHeader = starred.length > 0;
+  if (showStarredHeader) {
     const seg = document.createElement('div');
     seg.className = 'chats-segment';
-    seg.appendChild(el('div', { class: 'segment-label dim', text: 'Starred' }));
+    const segLabel = el('div', { class: 'segment-label', text: 'Starred' });
+    seg.appendChild(segLabel);
     appendChatGroup(seg, starred, false);
     wrap.appendChild(seg);
   }
-  if (rest.length) appendChatGroup(wrap, rest, false);
-  const _ai = archiveCount; // (kept for clarity; the button is shown above)
+  if (rest.length) {
+    const seg = document.createElement('div');
+    seg.className = 'chats-segment';
+    seg.appendChild(el('div', { class: 'segment-label', text: 'Recent' }));
+    appendChatGroup(seg, rest, false);
+    wrap.appendChild(seg);
+  }
+  void archiveCount;
+  syncActiveState();
 }
 
 function appendChatGroup(wrap, chats, showArchived) {
@@ -342,8 +433,7 @@ function appendChatGroup(wrap, chats, showArchived) {
 
 function chatRow(c) {
   const row = el('button', {
-    class: 'side-item chat-row' + (c.starred ? ' starred' : '') +
-           (state.currentChat && state.currentChat.id === c.id ? ' active' : ''),
+    class: 'side-item chat-row' + (c.starred ? ' starred' : ''),
     type: 'button',
     dataset: { chatId: c.id },
     title: c.title || 'Untitled chat',
@@ -351,7 +441,7 @@ function chatRow(c) {
   });
   const title = el('span', { class: 'item-title', text: c.title || 'Untitled chat' });
   row.appendChild(title);
-  const time = el('span', { class: 'item-time', text: relativeTime(c.at || c.updatedAt) });
+  const time = el('span', { class: 'item-time', text: relativeTime(c.at || c.updatedAt), title: fullDateTime(c.at || c.updatedAt) });
   row.appendChild(time);
   const star = el('button', {
     class: 'star-btn',
@@ -417,6 +507,7 @@ export async function openChat(chatId, opts = {}) {
     import('./skills.js').then((m) => m.closeSkillsPage());
     import('./connectors.js').then((m) => m.closeConnectorsPage());
     import('./compare.js').then((m) => m.closeCompareView());
+    import('./usage.js').then((m) => m.closeUsagePage());
     if (scrollToMessageId) {
       setTimeout(() => {
         import('./chat.js').then((m) => m.scrollToMessage(scrollToMessageId, flashMessageId));
@@ -513,6 +604,7 @@ export function updateHeader() {
     // clear any page view directly (we are already inside updateHeader —
     // calling setPageView here would re-enter updateHeader forever)
     currentPageView = null;
+    syncActiveState();
   } else {
     titleEl.textContent = 'New chat';
     titleEl.title = 'New chat';
@@ -521,6 +613,7 @@ export function updateHeader() {
     headerTitle.textContent = '';
     headerTitle.classList.add('hidden');
     projectBtn.classList.add('hidden');
+    syncActiveState();
   }
   notifyDocTitle();
 }
@@ -529,17 +622,62 @@ function notifyDocTitle() {
   import('./title.js').then((t) => t.notifyViewChange()).catch(() => {});
 }
 
+/* ---------- nav pages (skills / connectors / compare) ---------- */
+
+function updateNavRows() {
+  $('nav-skills').classList.toggle('active', navActive === 'skills');
+  $('nav-connectors').classList.toggle('active', navActive === 'connectors');
+  $('nav-compare').classList.toggle('active', navActive === 'compare');
+  $('nav-usage').classList.toggle('active', navActive === 'usage');
+}
+
+/* ---------- single source of truth for active state ----------
+   Exactly one thing is highlighted in the sidebar: the open page
+   (a nav row) if one is open, otherwise the open chat row.
+   Opening a chat clears any page highlight; opening a page clears
+   the chat highlight. */
+export function syncActiveState() {
+  if (currentPageView && currentPageView.kind) {
+    // page is open -> nav row highlight
+    const kind = currentPageView.kind;
+    navActive = (kind === 'skills' || kind === 'connectors' || kind === 'compare' || kind === 'usage') ? kind : null;
+  } else {
+    navActive = null;
+  }
+  updateNavRows();
+  // chat rows: exactly one may be active (the open chat)
+  const chatId = state.currentChat ? state.currentChat.id : null;
+  document.querySelectorAll('#chats-list .chat-row').forEach((row) => {
+    row.classList.toggle('active', chatId != null && row.dataset.chatId === chatId);
+  });
+  // project rows: highlight the currently selected project when no chat is open
+  document.querySelectorAll('#projects-list .side-item').forEach((row) => {
+    const pid = row.dataset.projectId;
+    row.classList.toggle('active', chatId == null && activeProjectId != null && pid === activeProjectId);
+  });
+  // "All chats" row: active only when no chat and no project filter is set
+  const allChats = document.querySelector('#projects-list .all-chats-row');
+  if (allChats) allChats.classList.toggle('active', chatId == null && !activeProjectId);
+}
+
+function setNavActive(kind) {
+  navActive = kind;   // 'skills' | 'connectors' | 'compare' | 'usage' | null
+  updateNavRows();
+}
+
 export function setPageView(kind, label) {
   const next = kind ? { kind, label } : null;
   if (currentPageView && next && currentPageView.kind === next.kind && currentPageView.label === next.label) return;
   if (!currentPageView && !next) return; // already cleared — no re-entry
   currentPageView = next;
   updateHeader();
+  syncActiveState();
 }
 
 export function clearPageView(kind) {
   if (currentPageView && currentPageView.kind === kind) currentPageView = null;
   updateHeader();
+  syncActiveState();
 }
 
 export function closePageView() {
@@ -552,34 +690,16 @@ export function closePageView() {
   if (pc) pc.classList.add('hidden');
   const pcom = $('pane-compare');
   if (pcom) pcom.classList.add('hidden');
+  const pus = $('pane-usage');
+  if (pus) pus.classList.add('hidden');
   $('pane-chat').classList.remove('hidden');
   $('btn-back').classList.add('hidden');
-  navActive = null;
-  updateNavRows();
+  syncActiveState();
   updateHeader();
-}
-
-/* ---------- nav pages (skills / connectors / compare) ---------- */
-
-function updateNavRows() {
-  $('nav-skills').classList.toggle('active', navActive === 'skills');
-  $('nav-connectors').classList.toggle('active', navActive === 'connectors');
-  $('nav-compare').classList.toggle('active', navActive === 'compare');
-  $('nav-usage').classList.toggle('active', navActive === 'usage');
 }
 
 export function openProjectPage(projectId) {
   import('./projects.js').then((m) => m.openProjectView(projectId));
-}
-
-function setNavPage(kind, label, openFn) {
-  const chat = state.currentChat;
-  navActive = kind;
-  setPageView(kind, label);
-  $('btn-back').classList.remove('hidden');
-  updateNavRows();
-  openFn();
-  void chat;
 }
 
 /* ============================================================
@@ -593,27 +713,27 @@ export function setupSidebarButtons() {
   $('btn-new-project').addEventListener('click', () => import('./projects.js').then((m) => m.createProjectModal()));
 
   $('nav-skills').addEventListener('click', () => {
-    navActive = 'skills';
+    setNavActive('skills');
     setPageView('skills', 'Skills');
     $('btn-back').classList.remove('hidden');
-    updateNavRows();
     import('./skills.js').then((m) => m.openSkillsPage());
   });
   $('nav-connectors').addEventListener('click', () => {
-    navActive = 'connectors';
+    setNavActive('connectors');
     setPageView('connectors', 'Connectors');
     $('btn-back').classList.remove('hidden');
-    updateNavRows();
     import('./connectors.js').then((m) => m.openConnectorsPage());
   });
   $('nav-compare').addEventListener('click', () => {
+    setNavActive('compare');
+    setPageView('compare', 'Compare');
+    $('btn-back').classList.remove('hidden');
     import('./compare.js').then((m) => { m.openCompareView(); });
   });
   $('nav-usage').addEventListener('click', () => {
-    navActive = 'usage';
+    setNavActive('usage');
     setPageView('usage', 'Usage');
     $('btn-back').classList.remove('hidden');
-    updateNavRows();
     import('./usage.js').then((m) => m.openUsagePage());
   });
 
@@ -639,6 +759,12 @@ export function setupSidebarButtons() {
       $('pane-chat').classList.remove('hidden');
       return;
     }
+    if (!$('pane-compare').classList.contains('hidden')) {
+      import('./compare.js').then((m) => m.closeCompareView());
+      closePageView();
+      $('pane-chat').classList.remove('hidden');
+      return;
+    }
     closePageView();
     // restore the previously focused nav row so keyboard users land somewhere sane
     if (navActive) {
@@ -646,6 +772,7 @@ export function setupSidebarButtons() {
       if (btn) btn.focus();
     }
     navActive = null;
+    syncActiveState();
   });
 }
 

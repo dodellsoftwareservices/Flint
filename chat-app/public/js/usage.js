@@ -8,7 +8,7 @@
    ============================================================ */
 import { api } from './api.js';
 import { state } from './state.js';
-import { $, el, toast, esc } from './util.js';
+import { $, el, toast, esc, pageHeader, fullDateTime } from './util.js';
 import { barChart, hBarList, meter, sparkline, chartSummary, hideTip } from './charts.js';
 
 /* ---------------- formatters (spec: numbers are tabular) ---------------- */
@@ -51,9 +51,7 @@ function fmtPct(v) {
 }
 function fmtTime(iso) {
   if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return fullDateTime(iso) || '—';
 }
 
 /* ---------------- page state ---------------- */
@@ -131,7 +129,10 @@ export function closeUsagePage() {
   hideTip();
   if ($('pane-usage').classList.contains('hidden')) return;
   $('pane-usage').classList.add('hidden');
+  $('btn-back').classList.add('hidden');
   import('./sidebar.js').then((m) => m.clearPageView('usage'));
+  if (!$('pane-project').classList.contains('hidden')) return;
+  $('pane-chat').classList.remove('hidden');
 }
 
 async function loadSummary() {
@@ -187,10 +188,25 @@ function renderPage() {
   renderRangeControl();
   const hostBody = $('usage-page-body');
   hostBody.textContent = '';
+  // shared page header (title + one-line description); the date-range and
+  // filters above stay as the action row.
+  hostBody.appendChild(pageHeader('Usage', 'Tokens, spend and requests across chats — grouped by model and project.', null));
   if (unavailable || !summaryData) {
-    hostBody.appendChild(notAvailableCard('usage-summary'));
+    $('usage-toolbar') && $('usage-toolbar').classList.add('usage-hidden');
+    const uv = document.querySelector('#pane-usage .usage-view');
+    if (uv) uv.classList.add('usage-unavailable');
+    hostBody.appendChild(emptyStateEl({
+      icon: 'chart',
+      text: 'Usage data isn\'t available right now — the metering service may be starting up.',
+      onRetry: () => { unavailable = false; loadSummary(); }
+    }));
+    $('usage-filter-bar').classList.add('hidden');
     return;
   }
+  const tb = $('usage-toolbar');
+  if (tb) tb.classList.remove('usage-hidden');
+  const uv = document.querySelector('#pane-usage .usage-view');
+  if (uv) uv.classList.remove('usage-unavailable');
   const wrap = el('div', { class: 'usage-anchor', id: 'usage-account-host' });
   wrap.appendChild(renderKpiRow());
   wrap.appendChild(renderBudgetSection());
@@ -204,13 +220,22 @@ function renderPage() {
   renderFiltersChanged();
 }
 
-function notAvailableCard(anchor) {
-  const card = el('div', { class: 'card usage-empty-card' });
-  card.appendChild(el('h3', { text: 'Usage' }));
-  card.appendChild(el('p', { class: 'usage-empty', text: 'Not available yet — the usage dashboard will appear here once the metering service is set up.' }));
-  void anchor;
-  return card;
+/* single centred empty state shared by the main pages */
+export function emptyStateEl({ icon, text, onRetry, actionLabel }) {
+  const box = el('div', { class: 'page-empty' });
+  if (icon) box.appendChild(el('div', { class: 'page-empty-icon' }, EMPTY_ICONS[icon] || EMPTY_ICONS.default));
+  box.appendChild(el('p', { class: 'page-empty-text', text }));
+  box.appendChild(el('button', { type: 'button', class: 'primary-btn', text: onRetry ? 'Retry' : (actionLabel || 'Retry'), onclick: onRetry }));
+  return box;
 }
+
+const EMPTY_ICONS = {
+  chart: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><rect x="6" y="11" width="3" height="6" rx="0.6"/><rect x="11" y="7" width="3" height="10" rx="0.6"/><rect x="16" y="4" width="3" height="13" rx="0.6"/></svg>',
+  plug: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0z"/><path d="M12 16v5"/></svg>',
+  skills: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6z"/><path d="M18 10v8a2 2 0 0 1-2 0"/></svg>',
+  compare: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="16" rx="1"/><rect x="14" y="4" width="6" height="16" rx="1"/><path d="M10 4v16M14 4v16"/></svg>',
+  default: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>'
+};
 
 /* ---------------- range + filters ---------------- */
 
@@ -734,8 +759,7 @@ function renderEventsUnavailable() {
   if (!host) return;
   host.textContent = '';
   const card = el('div', { class: 'card' });
-  card.appendChild(el('h3', { text: 'Recent requests' }));
-  card.appendChild(el('p', { class: 'usage-empty', text: 'Not available yet — request history will appear here once the metering service is set up.' }));
+  card.appendChild(el('p', { class: 'usage-empty', text: 'Request history will appear here once the metering service is set up.' }));
   host.appendChild(card);
 }
 

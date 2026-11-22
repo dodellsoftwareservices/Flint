@@ -20,6 +20,7 @@ const {
   sanitiseFilename,
 } = require('./lib/attachments');
 const { routeApi } = require('./lib/routes');
+const usageRoutes = require('./lib/routes/usage'); // E1/E3: /api/usage*, /api/account, /api/data/*
 const {
   MAX_ATTACH_BODY,
   sendJson,
@@ -29,6 +30,7 @@ const {
 const chatRoutes = require('./lib/routes/chat');
 const { createMcpManager } = require('./lib/mcp');
 const { createConnectorStore } = require('./lib/connectors');
+const { createMonitor } = require('./lib/monitor'); // E1 metering glue
 
 const CHAT_DIR_NAME = 'FlintChat';
 
@@ -206,6 +208,29 @@ function handleAttachmentDownload(res, store, chatId) {
 // ---------------------------------------------------------------------------
 // routing
 
+function resolveApiKeyFromStore(store, opts) {
+  const settings = store.getSettings();
+  if (settings.apiKey) return settings.apiKey;
+  if (process.env.OPENROUTER_API_KEY) return process.env.OPENROUTER_API_KEY;
+  const flintRoot = settings.flintRoot || opts.flintRoot;
+  try {
+    const raw = fs.readFileSync(path.join(flintRoot, '.env'), 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const m = /^\s*OPENROUTER_API_KEY\s*=\s*(.*?)\s*$/.exec(line);
+      if (m && m[1] && !m[1].startsWith('#')) {
+        let v = m[1].trim();
+        if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+          v = v.slice(1, -1);
+        }
+        return v;
+      }
+    }
+  } catch {
+    // no .env
+  }
+  return null;
+}
+
 function createServer(opts = {}) {
   const o = buildOptions(opts);
   const store = new Store(o.dataDir);
@@ -213,6 +238,9 @@ function createServer(opts = {}) {
   // One shared MCP manager + connector store per server instance (C2/C5).
   const mcp = createMcpManager();
   const connectors = createConnectorStore(o.dataDir, { mcp });
+
+  // E1: one usage ledger per server; backfill runs once, off the listen path.
+  const usage = createMonitor(o.dataDir, { store });
 
   const server = http.createServer(async (req, res) => {
     // Security checks (Host / Origin / Sec-Fetch-Site).
@@ -227,12 +255,13 @@ function createServer(opts = {}) {
     const method = req.method;
 
     // ---- streaming endpoints (must stay async, don't await body twice)
+    const streamCtx = { mcp, connectors, ledger: usage, modelEntries: null };
     if (method === 'POST' && /^\/api\/chats\/[0-9a-f-]{36}\/messages$/.test(pathname)) {
-      await chatRoutes.handleStream(req, res, store, o, pathname.split('/')[3], {}, { mcp, connectors });
+      await chatRoutes.handleStream(req, res, store, o, pathname.split('/')[3], {}, streamCtx);
       return;
     }
     if (method === 'POST' && /^\/api\/chats\/[0-9a-f-]{36}\/regenerate$/.test(pathname)) {
-      await chatRoutes.handleStream(req, res, store, o, pathname.split('/')[3], { regenerate: true }, { mcp, connectors });
+      await chatRoutes.handleStream(req, res, store, o, pathname.split('/')[3], { regenerate: true }, streamCtx);
       return;
     }
     // POST /api/chats/:id/tool-approvals/:callId
@@ -261,6 +290,35 @@ function createServer(opts = {}) {
 
     // ---- JSON API
     try {
+      // E1/E3: usage + account + data endpoints (downloads return
+      // { status, headers, body }).
+if (/^\/api\/(usage|account|data)(\/|$)/.test(pathname)) {
+      const usageOut = await usageRoutes.handle({
+          method,
+          pathname,
+          query: url.searchParams,
+          body: method === 'POST' || method === 'PUT' || method === 'DELETE'
+            ? await readJsonBody(req)
+            : null,
+          store,
+          opts: o,
+          ledger: usage.ledger,
+          apiKey: resolveApiKeyFromStore(store, o),
+          connectors,
+        });
+        if (usageOut) {
+          if (usageOut.body !== undefined && usageOut.headers) {
+            res.writeHead(usageOut.status || 200, usageOut.headers);
+            res.end(usageOut.body);
+          } else if (usageOut.status !== undefined) {
+            sendJson(res, usageOut.status, usageOut.json);
+          } else {
+            sendJson(res, 200, usageOut.json);
+          }
+          return;
+        }
+      }
+
       const route = await routeApi({ method, pathname, query: url.searchParams, req, res, store, o, connectors, mcp });
       if (route) {
         if (route.status !== undefined) {
@@ -268,7 +326,9 @@ function createServer(opts = {}) {
         } else {
           sendJson(res, 200, route.json);
         }
+        return;
       }
+
     } catch (err) {
       if (res.headersSent) {
         res.end();

@@ -19,8 +19,14 @@ export function onToolApproval(chatId, data) {
   const head = el('div', { class: 'approval-head', text: 'Tool approval needed' });
   card.appendChild(head);
   const toolLine = el('div', { class: 'approval-tool' });
-  toolLine.appendChild(el('span', { text: (connector ? connector + ' · ' : '') + (tool || name || 'tool') + (readOnly ? ' (read-only)' : '') }));
+  if (connector) toolLine.appendChild(el('span', { class: 'approval-connector', text: connector }));
+  const toolNameEl = el('code', { class: 'approval-tool-name', text: tool || name || 'tool' });
+  toolLine.appendChild(toolNameEl);
+  if (readOnly) toolLine.appendChild(el('span', { class: 'approval-readonly', text: 'read-only' }));
   card.appendChild(toolLine);
+  if (!readOnly) {
+    card.appendChild(el('div', { class: 'approval-warn', text: 'This tool can change things on the connected system.' }));
+  }
   const argPre = el('div', { class: 'approval-args' });
   let argTxt = '';
   try { argTxt = JSON.stringify(args, null, 2); } catch (e) { argTxt = String(args || ''); }

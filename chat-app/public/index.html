@@ -103,9 +103,6 @@
         <button id="btn-back" class="icon-btn hidden" title="Back to chat" aria-label="Back to chat">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5"/></svg>
         </button>
-        <button id="btn-shortcuts" class="icon-btn header-shortcuts-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5 14 8 8 13.5 2 8z"/></svg>
-        </button>
         <span id="mode-title">Chat Mode</span>
         <span id="swarm-title" class="hidden"></span>
         <span id="page-title" class="hidden"></span>
@@ -125,8 +122,7 @@
       <div id="empty-state">
         <div id="empty-logo">Flint Chat</div>
         <div id="empty-context-line" class="dim"></div>
-        <div id="empty-model" class="dim"></div>
-        <div class="hint dim">Press ⌘K to search chats, ⌘N for a new chat</div>
+        <div id="empty-hint" class="dim">⌘K to search · ⌘N for a new chat</div>
       </div>
 
       <div id="composer-wrap" class="hidden">
@@ -350,7 +346,6 @@
     <!-- ==================== Skills view pane (B6) ==================== -->
     <section id="pane-skills" class="hidden">
       <div class="skills-view">
-        <h2 id="skills-heading">Skills</h2>
         <div id="skills-body"></div>
       </div>
     </section>
@@ -358,7 +353,6 @@
     <!-- ==================== Connectors view pane (C3) ==================== -->
     <section id="pane-connectors" class="hidden">
       <div class="connectors-view">
-        <h2 id="connectors-heading">Connectors</h2>
         <div id="connectors-body"></div>
       </div>
     </section>
@@ -366,9 +360,7 @@
     <!-- ==================== Compare view pane (D2) ==================== -->
     <section id="pane-compare" class="hidden">
       <div class="compare-view">
-        <div class="compare-toolbar">
-          <h2 id="compare-heading">Compare</h2>
-        </div>
+        <div class="compare-toolbar"></div>
         <div id="compare-models" class="compare-models" role="group" aria-label="Models to compare"></div>
         <textarea id="compare-input" rows="3" placeholder="Ask 2–4 models the same question…" aria-label="Compare prompt"></textarea>
         <div id="compare-run-row">
@@ -383,7 +375,10 @@
     <section id="pane-usage" class="hidden">
       <div class="usage-view">
         <div class="usage-toolbar">
-          <h2 id="usage-heading" class="page-heading">Usage</h2>
+          <div class="usage-heading-text">
+            <h2 id="usage-title">Usage</h2>
+            <p id="usage-sub" class="dim">Tokens, spend and requests across chats.</p>
+          </div>
           <div class="usage-toolbar-right">
             <div id="usage-range" class="seg" role="group" aria-label="Date range"></div>
             <select id="usage-project" class="usage-filter" aria-label="Filter by project">
@@ -409,6 +404,7 @@
       <div id="swarm-norepos" class="hidden">
         <h2>No swarm repos found</h2>
         <p>Run <code>swarm init &lt;repo&gt;</code> in the terminal first to create a repo under <code>swarm/configs/</code>, then refresh this panel.</p>
+        <button id="btn-swarm-refresh-norepos" class="small-btn">Refresh</button>
       </div>
 
       <div id="swarm-main" class="hidden">
@@ -429,45 +425,99 @@
           <div id="sw-warnings" class="hidden"></div>
         </div>
 
+        <!-- Start a shift (display-only; the app never starts daemons) -->
+        <div class="sw-shift-card">
+          <div class="sw-shift-head">
+            <span class="sw-shift-title">Start a shift</span>
+            <span class="sw-shift-note">The app never starts or stops a daemon — run this in a terminal.</span>
+          </div>
+          <div class="sw-cmd-row">
+            <code id="sw-grind-cmd" class="sw-cmd"></code>
+            <button id="btn-copy-grind" class="small-btn">Copy</button>
+          </div>
+          <div class="sw-shift-head" style="margin-top:10px">
+            <span class="sw-shift-title">Stop</span>
+            <span class="sw-shift-note">Finishes the task in flight, then shuts the daemon down.</span>
+          </div>
+          <div class="sw-cmd-row">
+            <code id="sw-stop-cmd" class="sw-cmd">swarm stop --repo &lt;repo&gt; --drain</code>
+            <button id="btn-copy-stop" class="small-btn">Copy</button>
+          </div>
+        </div>
+
         <div id="swarm-tabs" role="tablist">
           <button class="swarm-tab active" role="tab" aria-selected="true" data-tab="queue">Queue</button>
           <button class="swarm-tab" role="tab" aria-selected="false" data-tab="landed">Landed</button>
           <button class="swarm-tab" role="tab" aria-selected="false" data-tab="parked">Parked</button>
           <button class="swarm-tab" role="tab" aria-selected="false" data-tab="activity">Activity</button>
+          <button class="swarm-tab" role="tab" aria-selected="false" data-tab="report">Report</button>
+          <button class="swarm-tab" role="tab" aria-selected="false" data-tab="receipts">Receipts</button>
         </div>
         <div id="swarm-tab-content"></div>
 
+        <!-- Describe a change (interview flow) -->
+        <div class="sw-interview">
+          <h3>Describe a change</h3>
+          <p class="dim sw-interview-hint">Say what you want in plain words. The swarm drafts a work order you can edit before it is queued.</p>
+          <textarea id="sw-wish" rows="3" placeholder="e.g. Add a settings screen where players can remap the pause key" autocomplete="off"></textarea>
+          <div class="nt-actions">
+            <button id="btn-interview" class="primary-btn">Draft work order</button>
+          </div>
+          <div id="sw-draft" class="hidden"></div>
+          <div id="sw-interview-error" class="sw-error hidden"></div>
+        </div>
+
         <details class="raw-status"><summary>Raw status</summary><pre id="sw-raw"></pre></details>
 
-        <div class="swarm-newtask">
-          <h3>New task</h3>
-          <div class="nt-row">
-            <label for="nt-title">Title</label>
-            <input type="text" id="nt-title" placeholder="Describe the task" autocomplete="off">
+        <!-- Advanced: manual new-task form -->
+        <details class="sw-advanced">
+          <summary>Advanced · New task</summary>
+          <div class="sw-packet-tips">
+            <div><strong>One objective.</strong> A single observable outcome per task; split bigger goals.</div>
+            <div><strong>Runnable acceptance checks.</strong> Numbered criteria a fresh worktree can verify — never “make it better”.</div>
+            <div><strong>Name the files.</strong> Confine the change to specific paths; say the entry points and modules.</div>
           </div>
-          <div class="nt-row">
-            <label for="nt-detail">Detail</label>
-            <textarea id="nt-detail" rows="4" placeholder="Optional extra detail"></textarea>
+          <div class="swarm-newtask">
+            <div class="nt-row">
+              <label for="nt-title">Title</label>
+              <input type="text" id="nt-title" placeholder="Describe the task" autocomplete="off">
+            </div>
+            <div class="nt-row">
+              <label for="nt-detail">Detail</label>
+              <textarea id="nt-detail" rows="4" placeholder="Optional extra detail"></textarea>
+            </div>
+            <div id="nt-acceptance"></div>
+            <div class="nt-row nt-inline">
+              <label for="nt-kind">Kind</label>
+              <select id="nt-kind">
+                <option value="feature">feature</option>
+                <option value="bugfix">bugfix</option>
+                <option value="test">test</option>
+                <option value="refactor">refactor</option>
+              </select>
+              <label for="nt-priority">Priority</label>
+              <input type="number" id="nt-priority" value="1" min="1" max="9" step="1">
+            </div>
+            <div class="nt-actions">
+              <button id="nt-preview" class="small-btn">Preview</button>
+              <button id="nt-queue" class="primary-btn">Queue task</button>
+            </div>
+            <pre id="nt-result" class="hidden"></pre>
           </div>
-          <div class="nt-row nt-inline">
-            <label for="nt-kind">Kind</label>
-            <select id="nt-kind">
-              <option value="feature">feature</option>
-              <option value="bugfix">bugfix</option>
-              <option value="test">test</option>
-              <option value="refactor">refactor</option>
-            </select>
-            <label for="nt-priority">Priority</label>
-            <input type="number" id="nt-priority" value="1" min="1" max="9" step="1">
-          </div>
-          <div class="nt-actions">
-            <button id="nt-preview" class="small-btn">Preview</button>
-            <button id="nt-queue" class="primary-btn">Queue task</button>
-          </div>
-          <pre id="nt-result" class="hidden"></pre>
-        </div>
+        </details>
       </div>
     </section>
+
+    <!-- Swarm evidence side panel -->
+    <div id="sw-evidence-backdrop" class="sw-evidence-backdrop hidden">
+      <div class="sw-evidence-panel" role="dialog" aria-modal="true" aria-label="Task evidence">
+        <div class="sw-evidence-head">
+          <strong id="sw-evidence-title">Evidence</strong>
+          <button id="btn-evidence-close" class="small-btn" type="button">Close</button>
+        </div>
+        <div id="sw-evidence-body"></div>
+      </div>
+    </div>
 
     <!-- ==================== Settings page pane (E3) ==================== -->
     <section id="pane-settings" class="hidden">

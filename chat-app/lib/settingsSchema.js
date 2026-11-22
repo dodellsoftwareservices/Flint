@@ -14,6 +14,15 @@ const schema = {
       about: { type: 'string', maxlen: 5000 },
       responseStyle: { type: 'string', maxlen: 200 },
     },
+    // The Settings page (E3) sends displayName/aboutYou/responseStyle at the
+    // top level; map them onto profile.{name,about} on the way in.
+    mapFromFrontend: (raw) => {
+      const out = {};
+      if (raw.displayName !== undefined) out.name = raw.displayName;
+      if (raw.aboutYou !== undefined) out.about = raw.aboutYou;
+      if (raw.responseStyle !== undefined) out.responseStyle = raw.responseStyle;
+      return out;
+    },
   },
 
   // General
@@ -46,6 +55,11 @@ const schema = {
       warnAt: { type: 'number', range: [0, 1] },
       hardStop: { type: 'boolean' },
     },
+  },
+  // E1: per-project spend caps (map of projectId -> USD number|null).
+  projectBudgets: {
+    type: 'object',
+    values: { type: 'number', min: 0, nullable: true },
   },
 
   // Skills
@@ -101,6 +115,27 @@ function checkObject(value, def, pathStr) {
   return { ok: true };
 }
 
+// Validate an object whose VALUES have a shared definition (projectBudgets).
+function checkValuesMap(value, def, pathStr) {
+  if (!def.values) return { ok: true };
+  for (const key of Object.keys(value)) {
+    const err = checkField(value[key], def.values, `${pathStr ? `${pathStr}.` : ''}${key}`);
+    if (err) return { error: err };
+  }
+  return { ok: true };
+}
+
+// Frontend aliases: the Settings page sends displayName/aboutYou at the top
+// level (E3) — map them onto profile before validation.
+const ALIAS_PATCH = (patch) => {
+  const out = { ...patch };
+  if (patch.profile && typeof patch.profile === 'object' && !Array.isArray(patch.profile)) {
+    if (patch.profile.name !== undefined) out.displayName = patch.profile.name;
+    if (patch.profile.about !== undefined) out.aboutYou = patch.profile.about;
+  }
+  return out;
+};
+
 function checkField(value, def, pathStr) {
   if (value === undefined) return null;
   if (value === null) {
@@ -115,6 +150,10 @@ function checkField(value, def, pathStr) {
     return `'${pathStr}' must be one of ${def.values.filter((v) => v !== null).map((v) => JSON.stringify(v)).join(', ')}`;
   }
   if (def.type === 'object') {
+    if (def.values) {
+      const r = checkValuesMap(value, def, pathStr);
+      return r && r.error ? r.error : null;
+    }
     const r = checkObject(value, def, pathStr);
     return r && r.error ? r.error : null;
   }
@@ -151,30 +190,61 @@ function checkField(value, def, pathStr) {
 
 /**
  * Validate a settings patch. Returns { ok: true, value } with only the valid
- * fields, or { ok: false, error }.
+ * fields, or { ok: false, error }. Nested objects (profile, budget,
+ * defaultParams) are deep-merged with the stored value so a partial patch
+ * never erases sibling fields.
  */
-function validateSettingsPatch(patch) {
+function validateSettingsPatch(patch, current = null) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'settings must be an object' };
   }
+  const base = ALIAS_PATCH(patch);
   const out = {};
-  for (const key of Object.keys(patch)) {
+  for (const key of Object.keys(base)) {
     if (key === 'apiKey') {
       // apiKey is handled by the route (masking/never-returned); the value is
       // stored as-is for the connector/runtime, only used to compute hasKey.
-      if (patch.apiKey === null) out.apiKey = '';
-      else if (typeof patch.apiKey === 'string') out.apiKey = patch.apiKey;
+      if (base.apiKey === null) out.apiKey = '';
+      else if (typeof base.apiKey === 'string') out.apiKey = base.apiKey;
       else return { ok: false, error: "'apiKey' must be a string" };
+      continue;
+    }
+    if (key === 'displayName' || key === 'aboutYou' || key === 'responseStyle') {
+      // frontend aliases — folded into profile below (never stored bare)
       continue;
     }
     if (!ALL_KEYS.has(key)) {
       return { ok: false, error: `unknown settings key: ${key}` };
     }
     const def = schema[key];
-    const err = checkField(patch[key], def, key);
+    const err = checkField(base[key], def, key);
     if (err) return { ok: false, error: err };
-    out[key] = patch[key];
+    out[key] = base[key];
   }
+
+  // profile aliases: displayName/aboutYou/responseStyle at the top level map
+  // onto profile.{name,about,responseStyle} and merge with the stored profile.
+  let profilePatch = null;
+  if (base.displayName !== undefined || base.aboutYou !== undefined || base.responseStyle !== undefined) {
+    profilePatch = {};
+    if (base.displayName !== undefined) profilePatch.name = base.displayName;
+    if (base.aboutYou !== undefined) profilePatch.about = base.aboutYou;
+    if (base.responseStyle !== undefined) profilePatch.responseStyle = base.responseStyle;
+  } else if (base.profile !== undefined) {
+    profilePatch = base.profile;
+  }
+  if (profilePatch !== null) {
+    const cur = (current && current.profile) || {};
+    out.profile = { ...cur, ...profilePatch };
+  }
+
+  // nested objects merge with existing so partial PUTs never erase siblings
+  for (const key of ['budget', 'defaultParams']) {
+    if (out[key] !== undefined && current && current[key] && typeof current[key] === 'object') {
+      out[key] = { ...current[key], ...out[key] };
+    }
+  }
+
   return { ok: true, value: out };
 }
 

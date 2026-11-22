@@ -6,7 +6,7 @@
    ============================================================ */
 import { api, jsonOpts } from './api.js';
 import { state } from './state.js';
-import { $, toast, el } from './util.js';
+import { $, toast, el, pageHeader } from './util.js';
 import { modelById, modelSupports } from './models.js';
 import { renderMarkdown } from './markdown.js';
 
@@ -20,15 +20,10 @@ export function openCompareView() {
   hideOtherPanes();
   $('pane-compare').classList.remove('hidden');
   import('./sidebar.js').then((m) => m.setPageView('compare', 'Compare'));
-  $('nav-compare').classList.add('active');
-  // page header: title + one-line description
-  const heading = $('compare-heading');
+  // shared page header: title + one-line description
   const tool = $('compare-toolbar');
-  if (heading && tool && !tool.querySelector('.page-sub')) {
-    const sub = document.createElement('p');
-    sub.className = 'page-sub';
-    sub.textContent = 'Ask 2–4 models the same prompt and stream their answers side by side.';
-    tool.appendChild(sub);
+  if (tool && !tool.hasChildNodes()) {
+    tool.appendChild(pageHeader('Compare', 'Ask 2–4 models the same prompt and stream their answers side by side.', null));
   }
   initDefaultModels();
   renderModelChips();
@@ -39,7 +34,6 @@ export function openCompareView() {
 export function closeCompareView() {
   if ($('pane-compare').classList.contains('hidden')) return;
   $('pane-compare').classList.add('hidden');
-  $('nav-compare').classList.remove('active');
   import('./sidebar.js').then((m) => m.clearPageView('compare'));
 }
 
@@ -69,9 +63,13 @@ function renderModelChips() {
   const box = $('compare-models');
   box.textContent = '';
   if (!state.models.length) {
-    box.appendChild(el('div', { class: 'empty-hint' }, [
-      el('p', { text: 'No models are available yet — compare needs at least two to run.' })
-    ]));
+    import('./usage.js').then((m) => {
+      box.appendChild(m.emptyStateEl({
+        icon: 'compare',
+        text: 'No models are available yet — compare needs at least two to run.',
+        onRetry: () => import('./models.js').then((mm) => mm.refreshModels(false)).then(() => renderModelChips())
+      }));
+    });
     return;
   }
   selected.forEach((id) => {

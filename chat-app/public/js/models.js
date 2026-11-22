@@ -66,8 +66,6 @@ export function updateModelLabel() {
   const labelEl = $('model-picker-label');
   labelEl.textContent = label;
   labelEl.title = id;
-  const emptyModel = $('empty-model');
-  if (emptyModel) emptyModel.textContent = state.currentModel || state.settings.defaultModel;
   // keep popover list fresh
   if (!$('model-popover').classList.contains('hidden')) renderModelList();
 }
@@ -243,9 +241,8 @@ export async function selectModel(id) {
       toast('Could not update chat model: ' + e.message, true);
     }
   } else {
-    // model for the next new chat
-    const em = $('empty-model');
-    if (em) em.textContent = id;
+    // model for the next new chat (shown under the composer)
+    updateModelLabel();
   }
 }
 

@@ -601,7 +601,9 @@ class ConnectorStore {
     if (!shape || typeof shape !== 'object') throw new ValidationError('body required');
     const kind = String(shape.kind || '').toLowerCase();
     if (!KINDS.includes(kind)) throw new ValidationError('kind must be http, openai or mcp');
-    const url = assertHttpUrl(shape.url);
+    // A local (stdio) MCP server is a command, not a URL.
+    const isStdio = kind === 'mcp' && String(shape.transport || '').toLowerCase() === 'stdio';
+    const url = isStdio ? '' : assertHttpUrl(shape.url);
     const headers = normalizeHeaders(shape.headers, { allowNull: false });
     const cfg = { kind, url, headers };
     if (kind === 'http') cfg.http = normalizeHttp(shape.http);

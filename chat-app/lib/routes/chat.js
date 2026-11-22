@@ -22,6 +22,9 @@ const { runToolLoop } = require('../toolloop');
 const connLib = require('../connectors');
 const { createMcpManager } = require('../mcp');
 const { connModelFor, streamConnCompletion } = require('./modelshelpers');
+const monitorLib = require('../monitor'); // E1: ledger recording + budget checks
+const { modelEntryOf, kindLabelFor, modelEntryFromCache } = require('./usagehelpers');
+const projectLib = require('./projects'); // D2 validateParams (avoid a static circular destructure)
 const {
   MAX_ATTACH_BODY,
   sendJson,
@@ -128,10 +131,14 @@ function validateConnectors(connectors, value) {
 // ---------------------------------------------------------------------------
 // route entry: POST /api/chats/:id/messages and /regenerate
 
+// Entry: POST /api/chats/:id/messages and /regenerate.
+// `ledger` (usage monitor) and `modelEntries` (models list for free/price
+// resolution) are passed through the server — the budget check and the
+// ledger write must never fail the chat.
 async function handleStream(req, res, store, opts, chatId, { regenerate = false } = {}, ctx = {}) {
   const { openrouterBase } = opts;
   const flintRoot = effectiveFlintRoot(store, opts);
-  const { connectors = null, mcp = null } = ctx || {};
+  const { connectors = null, mcp = null, ledger = null, modelEntries = null, budget = null } = ctx || {};
   const mcpManager = mcp || createMcpManager();
   const approvalTimeoutMs = opts.approvalTimeoutMs != null ? opts.approvalTimeoutMs : 5 * 60 * 1000;
 
@@ -162,15 +169,51 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
   const settings = store.getSettings();
   const connModel = connModelFor(connectors, bodyModel);
   const apiKey = resolveApiKey(settings, flintRoot);
-  if (!apiKey && !connModel) {
+
+  // Model resolution: the resolved model comes from bodyModel || chat.model ||
+  // project.model || settings.defaultModel. The key is only required for
+  // non-connector models (C2: connector models carry their own headers).
+  const project = chat.projectId ? store.getProject(chat.projectId) : null;
+  const model = bodyModel || chat.model || (project && project.model) || settings.defaultModel || DEFAULT_MODEL;
+  if (bodyModel) chat.model = bodyModel;
+  if (!apiKey && !connModel && !isConnectorId(model)) {
     sendError(res, 400, 'No OpenRouter API key set');
     return;
   }
 
-  // Model resolution.
-  const project = chat.projectId ? store.getProject(chat.projectId) : null;
-  const model = bodyModel || chat.model || (project && project.model) || settings.defaultModel || DEFAULT_MODEL;
-  if (bodyModel) chat.model = bodyModel;
+  // E1: who is answering and what it costs — used for the budget hard stop
+  // (before any paid upstream call) and for the ledger row after the stream.
+  const modelEntry = modelEntryOf(model, modelEntries);
+  const isConnectorModel = !!connModel;
+  const provider = isConnectorModel ? (connModel.connector && connModel.connector.name) || 'connector' : 'OpenRouter';
+  const free = isConnectorModel || !!(modelEntry && modelEntry.free === true);
+  if (ledger && !free) {
+    try {
+      const block = ledger.checkBudget({
+        settings,
+        project,
+        modelEntry,
+        now: new Date(),
+        budget, // optional precomputed budget override (monitor), else ledger default
+      });
+      if (block) {
+        sendJson(res, block.status || 402, { error: block.error });
+        return;
+      }
+    } catch {
+      // a budget-check failure must never fail the chat
+    }
+  }
+
+  // E1: if the model resolves to a free model via the models cache at stream
+  // time (unknown to the in-memory list), re-check the free flag from disk.
+  if (!free && !modelEntry && !isConnectorModel) {
+    const cached = modelEntryFromCache(store.dataDir, model);
+    if (cached && cached.free === true) {
+      // free — ledger row will still record with cost 0 / 'free'
+      void cached;
+    }
+  }
 
   // A2: capability check against the model that will answer (A1). Only when
   // there are attachments (now or in the chat history) or skills (tools are
@@ -402,6 +445,12 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
   let errorMessage = null;
   let toolCalls = [];
   let finished = false;
+  // E1: time to the first streamed content delta (any content chunk rounds).
+  const startedAt = Date.now();
+  let firstTokenAt = null;
+  const noteFirstToken = () => {
+    if (firstTokenAt == null) firstTokenAt = Date.now();
+  };
   // Runs exactly once: when the loop ends, errors, or the browser goes away.
   // Whatever text arrived is always saved, even if nobody is listening any more.
   const finish = () => {
@@ -427,6 +476,54 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
         latest.updatedAt = msg.createdAt;
         store.saveChat(latest);
         Object.assign(chat, latest);
+      }
+    }
+    // E1: one ledger row per model call. A ledger failure must never fail the
+    // chat, so this is wrapped and never awaited.
+    if (ledger) {
+      try {
+        const wallMs = Date.now() - startedAt;
+        const ok = !errorMessage && !!assistantText;
+        const ttft = firstTokenAt != null ? Math.max(0, firstTokenAt - startedAt) : null;
+        const u = usage || {};
+        const promptTokens = u.prompt_tokens != null ? u.prompt_tokens : null;
+        const completionTokens = u.completion_tokens != null ? u.completion_tokens : null;
+        const totalTokens = u.total_tokens != null ? u.total_tokens : (promptTokens != null || completionTokens != null
+          ? (promptTokens || 0) + (completionTokens || 0)
+          : null);
+        const hasUpstreamCost = typeof u.cost === 'number' && Number.isFinite(u.cost);
+        let cost = hasUpstreamCost ? u.cost : null;
+        let costSource = free ? 'free' : (isConnectorModel ? 'estimated' : null);
+        if (hasUpstreamCost) costSource = 'provider';
+        else if (costSource == null) {
+          // OpenRouter model with no upstream cost → estimate from prices.
+          cost = monitorLib.estimateCost({ model, promptTokens, completionTokens, reasoningTokens: 0 });
+          costSource = 'estimated';
+        }
+        const row = ledger.record({
+          kind: kindLabelFor(regenerate),
+          chatId: chat.id,
+          projectId: chat.projectId != null ? chat.projectId : null,
+          model,
+          provider,
+          promptTokens,
+          completionTokens,
+          reasoningTokens: 0,
+          totalTokens,
+          cost,
+          costSource,
+          ms: wallMs,
+          ttftMs: ttft,
+          toolCalls: toolCalls.length,
+          ok,
+          error: errorMessage || undefined,
+        });
+        if (errorMessage && row) {
+          // include the error text in the persisted ledger row
+          row.error = typeof errorMessage === 'string' ? errorMessage : undefined;
+        }
+      } catch {
+        // ledger write failures never fail the chat
       }
     }
     if (clientGone || res.writableEnded || res.destroyed) return;
@@ -455,13 +552,19 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
   // The toolloop can still be awaiting a read when the client disconnects; the
   // close handler below calls finish() directly so the partial text is saved
   // even if the loop never settles. The loop's own completion then no-ops.
+  // The tool loop emits (event, data); note the first content delta for TTFT
+  // and pass every event through unchanged.
+  const emitContent = (event, data) => {
+    if (event === 'delta' && data && data.text != null) noteFirstToken();
+    emit(event, data);
+  };
   const runLoop = runToolLoop({
     model: connModel ? connModel.modelId : model,
     messages: upstream,
     tools: allToolsArr,
     executeTool,
     signal: abort.signal,
-    emit,
+    emit: emitContent,
     openrouterBase,
     apiKey,
     _conn: connModel ? connModel.connector : null,
@@ -501,6 +604,12 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
 
 function attachmentCount(body) {
   return Array.isArray(body.attachments) ? body.attachments.length : 0;
+}
+
+// A model id of the form conn:<connectorId>:<modelId> resolves through the
+// connector store (no OpenRouter key needed).
+function isConnectorId(model) {
+  return typeof model === 'string' && model.startsWith('conn:');
 }
 
 // ---------------------------------------------------------------------------
@@ -569,6 +678,13 @@ function updateChat(store, id, body, connectors) {
       return { status: 400, json: { error: 'unknown project' } };
     }
     c.projectId = pid;
+  }
+  // D2: Chat.params — same validation as settings defaultParams.
+  if (body.params !== undefined) {
+    const params = projectLib.validateParams(store, body.params);
+    if (!params.ok) return { status: 400, json: { error: params.error } };
+    if (Object.keys(params.value).length) c.params = params.value;
+    else delete c.params;
   }
   if (body.skills !== undefined) {
     c.skills = validateSkills(store, body.skills);

@@ -28,8 +28,6 @@ export async function loadSettings() {
   }).catch(() => {});
   const banner = $('banner-no-key');
   if (banner) banner.classList.toggle('hidden', !!state.settings.hasKey);
-  const em1 = $('empty-model');
-  if (em1) em1.textContent = state.currentModel || state.settings.defaultModel;
 }
 
 /** Kept for compatibility: the old dialog is gone; open the full page. */

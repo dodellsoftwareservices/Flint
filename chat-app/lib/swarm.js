@@ -9,9 +9,11 @@
 
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const TIMEOUT_MS = 60 * 1000;
+const INTERVIEW_TIMEOUT_MS = 180 * 1000;
 const TRUNCATE = 4000;
 
 function truncate(s, n = TRUNCATE) {
@@ -81,4 +83,27 @@ function runBridge({ flintRoot, args, timeoutMs = TIMEOUT_MS }) {
   });
 }
 
-module.exports = { runBridge, readRepos, truncate, TIMEOUT_MS };
+// Write `data` to a temp file (mode 0600), run `fn(tmpPath)`, then always
+// delete the temp file. Used for --answers-file / --tasks-file so the
+// person's words never ride the process argv or linger on disk.
+async function withTempFile(data, fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flint-swarm-'));
+  const file = path.join(dir, 'payload.json');
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'w', 0o600);
+    fs.writeSync(fd, data);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+    return await fn(file);
+  } finally {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch (e) { /* ignore */ }
+    }
+    try { fs.unlinkSync(file); } catch (e) { /* ignore */ }
+    try { fs.rmdirSync(dir); } catch (e) { /* ignore */ }
+  }
+}
+
+module.exports = { runBridge, readRepos, truncate, TIMEOUT_MS, INTERVIEW_TIMEOUT_MS, withTempFile };
