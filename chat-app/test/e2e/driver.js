@@ -55,6 +55,13 @@ async function main() {
     if (level >= 2) result.consoleErrors.push(text);
   });
 
+  // A reload or navigation mid-run invalidates every later step; record it so the
+  // failure names the cause instead of "Render frame was disposed".
+  let loaded = false;
+  win.webContents.on('did-start-navigation', (e, url, isInPlace, isMainFrame) => {
+    if (loaded && isMainFrame && !isInPlace) result.failed.push({ step: 'unexpected navigation', error: url });
+  });
+  win.webContents.on('did-finish-load', () => { loaded = true; });
   win.webContents.on('render-process-gone', (e, details) => {
     result.failed.push({ step: 'render-process', error: JSON.stringify(details) });
   });

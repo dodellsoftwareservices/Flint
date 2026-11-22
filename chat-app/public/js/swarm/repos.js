@@ -1,9 +1,9 @@
 /* ============================================================
    Swarm Mode — repo list in the sidebar (slug, path, status dot)
    ============================================================ */
-import { state } from '../../state.js';
-import { $, toast } from '../../util.js';
-import { api } from '../../api.js';
+import { state } from '../state.js';
+import { $, toast } from '../util.js';
+import { api } from '../api.js';
 import { refreshSwarmStatus, currentRepo, renderSwarmPane as rerender } from '../swarm.js';
 
 // status dot: running / idle / blocked, derived from each repo's status

@@ -20,6 +20,7 @@ const {
   sanitiseFilename,
 } = require('./lib/attachments');
 const { routeApi } = require('./lib/routes');
+const extras = require('./lib/routes/extras'); // search, export, duplicate, compare
 const usageRoutes = require('./lib/routes/usage'); // E1/E3: /api/usage*, /api/account, /api/data/*
 const {
   MAX_ATTACH_BODY,
@@ -260,6 +261,15 @@ function createServer(opts = {}) {
       await chatRoutes.handleStream(req, res, store, o, pathname.split('/')[3], {}, streamCtx);
       return;
     }
+    const editMatch = /^\/api\/chats\/([0-9a-f-]{36})\/messages\/([0-9a-f-]{36})\/edit$/.exec(pathname);
+    if (method === 'POST' && editMatch) {
+      await chatRoutes.handleStream(req, res, store, o, editMatch[1], { editMessageId: editMatch[2] }, streamCtx);
+      return;
+    }
+    if (method === 'POST' && pathname === '/api/compare') {
+      await extras.handleCompare(req, res, store, o, { apiKey: resolveApiKeyFromStore(store, o), ledger: usage.ledger });
+      return;
+    }
     if (method === 'POST' && /^\/api\/chats\/[0-9a-f-]{36}\/regenerate$/.test(pathname)) {
       await chatRoutes.handleStream(req, res, store, o, pathname.split('/')[3], { regenerate: true }, streamCtx);
       return;
@@ -290,6 +300,18 @@ function createServer(opts = {}) {
 
     // ---- JSON API
     try {
+      // Search, export, duplicate, compare/keep.
+      const extra = await extras.handleJson({ method, pathname, query: url.searchParams, req, store });
+      if (extra) {
+        if (extra.headers) {
+          res.writeHead(extra.status || 200, extra.headers);
+          res.end(extra.body);
+        } else {
+          sendJson(res, extra.status || 200, extra.json);
+        }
+        return;
+      }
+
       // E1/E3: usage + account + data endpoints (downloads return
       // { status, headers, body }).
 if (/^\/api\/(usage|account|data)(\/|$)/.test(pathname)) {

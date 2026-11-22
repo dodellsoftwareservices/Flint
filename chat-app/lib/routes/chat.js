@@ -135,7 +135,9 @@ function validateConnectors(connectors, value) {
 // `ledger` (usage monitor) and `modelEntries` (models list for free/price
 // resolution) are passed through the server — the budget check and the
 // ledger write must never fail the chat.
-async function handleStream(req, res, store, opts, chatId, { regenerate = false } = {}, ctx = {}) {
+async function handleStream(req, res, store, opts, chatId, { regenerate = false, editMessageId = null } = {}, ctx = {}) {
+  // Editing a user message = truncate the chat there, replace its text, answer again.
+  if (editMessageId) regenerate = true;
   const { openrouterBase } = opts;
   const flintRoot = effectiveFlintRoot(store, opts);
   const { connectors = null, mcp = null, ledger = null, modelEntries = null, budget = null } = ctx || {};
@@ -296,6 +298,21 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
     }
   }
 
+  if (editMessageId) {
+    const idx = chat.messages.findIndex((m) => m.id === editMessageId);
+    if (idx === -1 || chat.messages[idx].role !== 'user') {
+      sendError(res, 404, 'message not found');
+      return;
+    }
+    if (!content.trim() && !(chat.messages[idx].attachments || []).length) {
+      sendError(res, 400, 'content is required');
+      return;
+    }
+    deleteAttachmentsForMessages(store.dataDir, chatId, chat.messages.slice(idx + 1));
+    chat.messages = chat.messages.slice(0, idx + 1);
+    chat.messages[idx] = { ...chat.messages[idx], content, editedAt: new Date().toISOString() };
+  }
+
   // Regenerate: drop trailing assistant message (if any), answer the last user
   // message again.
   if (regenerate) {
@@ -404,6 +421,37 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
   // block + hint (B4). buildUpstream takes the effective skills.
   const upstream = buildUpstream(store.dataDir, chat, modelInfo, project, effective.skills, { hasTools: supportsTools });
 
+  // Generation controls: chat overrides project overrides settings defaults.
+  const params = {
+    ...((settings && settings.defaultParams) || {}),
+    ...((project && project.params) || {}),
+    ...(chat.params || {}),
+  };
+  const extraBody = {};
+  for (const k of ['temperature', 'top_p', 'max_tokens', 'seed']) {
+    if (typeof params[k] === 'number' && Number.isFinite(params[k])) extraBody[k] = params[k];
+  }
+  if (params.reasoning && params.reasoning !== 'off' && !connModel) {
+    const info = modelInfo || await getModel(model, { openrouterBase, dataDir: store.dataDir });
+    if (info && info.supportsReasoning) extraBody.reasoning = { effort: params.reasoning };
+  }
+  if (params.webSearch === true && !connModel) extraBody.plugins = [{ id: 'web' }];
+  const extraSystem = [];
+  const profile = (settings && settings.profile) || {};
+  const about = [profile.name && `Name: ${profile.name}`, profile.about, profile.responseStyle && `Preferred response style: ${profile.responseStyle}`]
+    .filter(Boolean).join('\n');
+  if (about) extraSystem.push(`About the user:\n${about}`);
+  if (typeof params.systemPrompt === 'string' && params.systemPrompt.trim()) extraSystem.push(params.systemPrompt.trim());
+  if (extraSystem.length) {
+    if (upstream.length && upstream[0].role === 'system' && typeof upstream[0].content === 'string') {
+      upstream[0] = { role: 'system', content: `${upstream[0].content}\n\n${extraSystem.join('\n\n')}` };
+    } else {
+      upstream.unshift({ role: 'system', content: extraSystem.join('\n\n') });
+    }
+  }
+  let reasoningSaved = '';
+  let citationsSaved = [];
+
   // NOTE: listen on `res`, not `req` — once the request body has been read,
   // req's 'close' has already fired and tells us nothing about the browser.
   const abort = new AbortController();
@@ -469,6 +517,8 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
       };
       if (usage) msg.usage = usage;
       if (toolCalls.length) msg.toolCalls = toolCalls;
+      if (reasoningSaved) msg.reasoning = reasoningSaved;
+      if (citationsSaved.length) msg.citations = citationsSaved;
       if (errorMessage) msg.error = errorMessage;
       else if (clientGone || abortedFlag) msg.stopped = true;
       if (latest) {
@@ -567,6 +617,7 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
     emit: emitContent,
     openrouterBase,
     apiKey,
+    extraBody,
     _conn: connModel ? connModel.connector : null,
     _streamConn: connModel ? streamConnCompletion : null,
     _streamOpenRouter: connModel ? null : undefined,
@@ -576,6 +627,8 @@ async function handleStream(req, res, store, opts, chatId, { regenerate = false 
       assistantText = result.content || '';
       usage = result.usage ? mapUsage(result.usage) : null;
       toolCalls = Array.isArray(result.toolCalls) ? result.toolCalls : [];
+      reasoningSaved = result.reasoning || '';
+      citationsSaved = Array.isArray(result.citations) ? result.citations : [];
       // C2: connector tool call records carry { connector, tool: originalName }.
       const byName = (connectorTools && connectorTools.byName) || {};
       toolCalls = toolCalls.map((tc) => {
@@ -615,14 +668,14 @@ function isConnectorId(model) {
 // ---------------------------------------------------------------------------
 // JSON CRUD
 
-function listChats(store, projectIdParam) {
-  let chats = store.listChats();
+function listChats(store, projectIdParam, { archived = false } = {}) {
+  let chats = store.listChats().filter((c) => !!c.archived === !!archived);
   if (projectIdParam === 'none') {
     chats = chats.filter((c) => c.projectId === null || c.projectId === undefined);
   } else if (projectIdParam) {
     chats = chats.filter((c) => c.projectId === projectIdParam);
   }
-  chats.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+  chats.sort((a, b) => (!!b.starred - !!a.starred) || (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
   return { chats: chats.map(chatSummary) };
 }
 
@@ -672,6 +725,12 @@ function updateChat(store, id, body, connectors) {
     c.title = body.title.trim();
   }
   if (body.model !== undefined) c.model = String(body.model);
+  for (const flag of ['starred', 'archived']) {
+    if (body[flag] !== undefined) {
+      if (typeof body[flag] !== 'boolean') return { status: 400, json: { error: `${flag} must be true or false` } };
+      if (body[flag]) c[flag] = true; else delete c[flag];
+    }
+  }
   if (body.projectId !== undefined) {
     const pid = body.projectId === null ? null : String(body.projectId);
     if (pid !== null && !store.getProject(pid)) {

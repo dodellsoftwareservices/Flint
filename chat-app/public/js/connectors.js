@@ -53,7 +53,9 @@ export function statusDot(c) {
 
 export function connectorTransport(c) {
   if (c && c.kind === 'mcp' && c.transport === 'stdio') return 'Local command';
-  if (c && c.kind === 'mcp') return 'HTTP';
+  if (c && c.kind === 'mcp') return 'MCP · HTTP';
+  if (c && c.kind === 'openai') return 'OpenAI-compatible';
+  if (c && c.kind === 'http') return 'Health check';
   return c ? c.kind : '';
 }
 
@@ -197,7 +199,9 @@ function renderConnectorCard(c) {
   const ck = c.lastCheck;
   if (ck) {
     const summary = ck.summary && /null/.test(String(ck.summary)) ? '' : (ck.summary || '');
-    check.appendChild(el('span', { text: (ck.ok ? 'Connected' : 'Failed') + (summary ? ' — ' + summary : '') }));
+    // The server's summary already starts with "OK · …" or "Failed · …"; don't say it twice.
+    const detailText = summary.replace(/^(OK|Failed)\s*·\s*/i, '');
+    check.appendChild(el('span', { text: (ck.ok ? 'Connected' : 'Failed') + (detailText ? ' · ' + detailText : '') }));
     if (ck.ms != null) check.appendChild(el('span', { class: 'dim', text: Math.round(ck.ms) + ' ms' }));
     const t = lastCheckMs(c);
     if (t) check.appendChild(el('span', { class: 'dim', text: '· ' + t }));
@@ -350,7 +354,8 @@ export async function getConnectorTools(id, { silent } = {}) {
     toolsCache[id] = tools;
     return tools;
   } catch (e) {
-    if (!silent && e.status !== 404) toast('Could not load tools: ' + e.message, true);
+    // The card already shows a failed connector's error; a toast per card is noise.
+    void silent;
     return [];
   }
 }

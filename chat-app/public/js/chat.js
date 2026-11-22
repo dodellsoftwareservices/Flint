@@ -488,9 +488,7 @@ async function stream(url, body) {
       // message was persisted), so keep the DOM as-is in that case
       renderMessages();
     }
-    const { updateHeader } = await import('./sidebar.js');
     updateHeader();
-    const { loadChats } = await import('./sidebar.js');
     await loadChats(state.selectedProjectId);  } catch (e) {
     if (e.name === 'AbortError') {
       // stopped by user; refresh from server (partial text persisted there)
@@ -499,9 +497,7 @@ async function stream(url, body) {
         state.currentChat = full.chat;
       } catch (e2) { /* ignore */ }
       renderMessages();
-      const { updateHeader } = await import('./sidebar.js');
       updateHeader();
-      const { loadChats } = await import('./sidebar.js');
       await loadChats(state.selectedProjectId);    } else {
       toast('Stream failed: ' + e.message, true);
     }

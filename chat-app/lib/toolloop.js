@@ -132,7 +132,7 @@ function readUpstream(response, { signal, onEvent }) {
  * Runs the loop. Never throws for tool errors or bad JSON — those become tool
  * results. Can only reject on upstream connection failures or abort.
  */
-async function runToolLoop({ model, messages, tools, executeTool, signal, emit, openrouterBase, apiKey, _conn, _streamConn, _streamOpenRouter }) {
+async function runToolLoop({ model, messages, tools, executeTool, signal, emit, openrouterBase, apiKey, extraBody, _conn, _streamConn, _streamOpenRouter }) {
   const log = (event, data) => {
     if (typeof emit === 'function') emit(event, data);
   };
@@ -147,6 +147,8 @@ async function runToolLoop({ model, messages, tools, executeTool, signal, emit, 
   const upstreamMessages = messages.map((m) => ({ role: m.role, content: m.content }));
 
   let assistantText = '';
+  let reasoningText = '';
+  const citations = [];
   const usageRounds = [];
   const toolCallsAll = [];
   let errorMessage = null;
@@ -169,6 +171,8 @@ async function runToolLoop({ model, messages, tools, executeTool, signal, emit, 
       stream: true,
       ...(isConn ? {} : { usage: { include: true } }),
       ...(tools && tools.length ? { tools } : {}),
+      // Generation controls (temperature, max_tokens, reasoning, plugins …).
+      ...(extraBody || {}),
       ...opts,
     };
     let res;
@@ -216,7 +220,15 @@ async function runToolLoop({ model, messages, tools, executeTool, signal, emit, 
           log('delta', { text: delta.content });
         }
         if (typeof delta.reasoning === 'string' && delta.reasoning) {
+          if (reasoningText.length < 100000) reasoningText += delta.reasoning;
           log('reasoning', { text: delta.reasoning });
+        }
+        // Web-search results arrive as url_citation annotations.
+        for (const a of delta.annotations || (choice.message && choice.message.annotations) || []) {
+          const c = a && a.type === 'url_citation' ? (a.url_citation || a) : null;
+          if (c && typeof c.url === 'string' && /^https?:\/\//.test(c.url) && !citations.some((x) => x.url === c.url)) {
+            citations.push({ url: c.url, title: typeof c.title === 'string' ? c.title.slice(0, 200) : '' });
+          }
         }
         for (const tc of delta.tool_calls || []) {
           const idx = tc.index != null ? tc.index : 0;
@@ -342,6 +354,8 @@ async function runToolLoop({ model, messages, tools, executeTool, signal, emit, 
     content: assistantText,
     usage: sumUsage(usageRounds),
     toolCalls: toolCallsAll,
+    reasoning: reasoningText.slice(0, 100000),
+    citations,
     errorMessage,
     rounds,
   };

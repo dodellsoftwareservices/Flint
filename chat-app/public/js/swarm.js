@@ -6,10 +6,10 @@
    of the app imports (mode.js, main.js) and wires the tabs,
    status strip, shift card and interview flow.
    ============================================================ */
-import { api, jsonOpts } from '../api.js';
-import { state } from '../state.js';
-import { $, toast } from '../util.js';
-import { confirmDialog } from '../dialog.js';
+import { api, jsonOpts } from './api.js';
+import { state } from './state.js';
+import { $, toast } from './util.js';
+import { confirmDialog } from './dialog.js';
 import { renderStatusStrip, renderOverview, loadShiftCard, rawStatusEl } from './swarm/status.js';
 import { renderRepos } from './swarm/repos.js';
 import { renderQueueTab, renderLandedTab, renderParkedTab, renderActivityTab, renderReportTab, renderReceiptsTab, setupEvidencePanel } from './swarm/tabs.js';

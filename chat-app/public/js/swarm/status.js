@@ -2,9 +2,9 @@
    Swarm Mode — status strip tiles, overview headline/why,
    config warnings, and the "Start a shift" command card.
    ============================================================ */
-import { state } from '../../state.js';
-import { $ } from '../../util.js';
-import { api } from '../../api.js';
+import { state } from '../state.js';
+import { $ } from '../util.js';
+import { api } from '../api.js';
 import { currentRepo } from '../swarm.js';
 
 function pick(obj, keys) {

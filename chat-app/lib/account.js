@@ -20,7 +20,8 @@ async function rawGet(base, pathname, apiKey, fetchImpl, timeoutMs) {
   if (typeof doFetch !== 'function') {
     throw Object.assign(new Error('no fetch implementation'), { kind: 'net' });
   }
-  const url = new URL(pathname, base).href;
+  // Plain concatenation: new URL('/key', 'https://host/api/v1') would drop '/api/v1'.
+  const url = String(base).replace(/\/+$/, '') + pathname;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {

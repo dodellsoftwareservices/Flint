@@ -3,8 +3,8 @@
    POST /api/swarm/interview → editable work order →
    POST /api/swarm/interview-queue.
    ============================================================ */
-import { $, toast, el } from '../../util.js';
-import { api, jsonOpts } from '../../api.js';
+import { $, toast, el } from '../util.js';
+import { api, jsonOpts } from '../api.js';
 
 let currentDraft = null; // { repo, tasks } ready for interview-queue
 

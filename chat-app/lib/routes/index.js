@@ -184,7 +184,7 @@ async function routeApi({ method, pathname, query, req, res, store, o, connector
     if (parts.length === 2) {
       if (method === 'GET') {
         const filter = query.get('projectId');
-        return { json: chatRoutes.listChats(store, filter) };
+        return { json: chatRoutes.listChats(store, filter, { archived: query.get('archived') === '1' }) };
       }
       if (method === 'POST') {
         const body = await readJsonBody(req);

@@ -3,10 +3,10 @@
    Receipts + the evidence side panel.
    All bridge text is rendered with textContent (untrusted).
    ============================================================ */
-import { state } from '../../state.js';
-import { $, toast, fmtSecAgo, el } from '../../util.js';
-import { api, jsonOpts } from '../../api.js';
-import { confirmDialog } from '../../dialog.js';
+import { state } from '../state.js';
+import { $, toast, fmtSecAgo, el } from '../util.js';
+import { api, jsonOpts } from '../api.js';
+import { confirmDialog } from '../dialog.js';
 import { currentRepo, refreshSwarmStatus } from '../swarm.js';
 
 function emptyState(msg) {
