@@ -5,6 +5,7 @@ import { state } from './state.js';
 import { $ } from './util.js';
 import { refreshModels, updateModelLabel, setupModelPicker } from './models.js';
 import { setupModeSwitch, setModeInitial } from './mode.js';
+import { setupExclusiveViews } from './exclusive.js';
 import { setupComposer } from './composer.js';
 import { setupAttachments } from './attachments.js';
 import { setupSidebarButtons, setupChatTitleRename, loadProjects, loadChats, updateHeader, setupSidebarCollapse } from './sidebar.js';
@@ -25,6 +26,7 @@ import { setupTitleSync } from './title.js';
 import { setupNativeMenu } from './native.js';
 
 async function init() {
+  setupExclusiveViews();
   setupDialogs();
   setupModeSwitch();
   setModeInitial();

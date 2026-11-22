@@ -4234,3 +4234,9 @@ input:focus, textarea:focus, select:focus {
   flex-direction: column;
   gap: 10px;
 }
+
+/* Context popover → parameters link */
+.ctx-params-link { margin-top: 10px; padding: 8px 0 2px; border-top: 1px solid var(--border); width: 100%; text-align: left; color: var(--accent); background: none; font-size: 13px; }
+.ctx-params-link:hover { color: var(--accent-hover); }
+/* the parameters panel sits above the composer's left edge, like the context popover */
+#params-popover { right: auto; left: 0; }

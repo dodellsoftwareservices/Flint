@@ -182,13 +182,17 @@ export function setupParams() {
     syncAttachMenuState();
   });
 
-  // parameters popover — anchored to the active model button under the composer
-  $('btn-model-picker').addEventListener('click', () => {
-    closeAttachMenuIfOpen();
-    const pop = $('params-popover');
-    pop.classList.toggle('hidden');
-    syncParamsUI();
-  });
+  // Opened from the Context popover ("Generation parameters…"), not from the
+  // model button — that one belongs to the model picker.
+  const opener = $('ctx-open-params');
+  if (opener) {
+    opener.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeAttachMenuIfOpen();
+      $('params-popover').classList.remove('hidden');
+      syncParamsUI();
+    });
+  }
 
   // range inputs
   bindRange('param-temperature', 'temperature', 1);
