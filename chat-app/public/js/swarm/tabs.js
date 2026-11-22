@@ -47,7 +47,7 @@ function badge(text, cls) {
 export function renderQueueTab(box, status) {
   const queue = Array.isArray(status.queue) ? status.queue : null;
   if (queue == null) {
-    box.appendChild(emptyState('No queue info in status.'));
+    box.appendChild(emptyState('Nothing queued.'));
     return;
   }
   if (!queue.length) {

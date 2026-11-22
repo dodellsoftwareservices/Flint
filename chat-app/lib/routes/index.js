@@ -89,6 +89,32 @@ async function routeApi({ method, pathname, query, req, res, store, o, connector
     else args.push('activity', '--repo', repo);
     return swarmRoutes.swarmResponse(swarmRoutes.runSwarm(swarmRoutes.effectiveFlintRoot(store, o), args));
   }
+  // Read-only views and queue actions added for the Swarm control room. Each
+  // handler validates the repo against swarm/configs and shells out to bridge.py.
+  {
+    const gets = {
+      '/api/swarm/report': swarmRoutes.report,
+      '/api/swarm/review': swarmRoutes.review,
+      '/api/swarm/evidence': swarmRoutes.evidence,
+      '/api/swarm/receipts': swarmRoutes.receipts,
+      '/api/swarm/grind-cmd': swarmRoutes.grindCmd,
+    };
+    const posts = {
+      '/api/swarm/interview': swarmRoutes.interview,
+      '/api/swarm/interview-queue': swarmRoutes.interviewQueue,
+      '/api/swarm/parked-dismiss': swarmRoutes.parkedDismiss,
+      '/api/swarm/queue/retry': swarmRoutes.queueRetry,
+      '/api/swarm/queue/requeue': swarmRoutes.queueRequeue,
+    };
+    if (gets[pathname]) {
+      if (method !== 'GET') return { status: 405, json: { error: 'method not allowed' } };
+      return gets[pathname](store, o, query);
+    }
+    if (posts[pathname]) {
+      if (method !== 'POST') return { status: 405, json: { error: 'method not allowed' } };
+      return posts[pathname](store, o, await readJsonBody(req));
+    }
+  }
   if (pathname === '/api/swarm/task') {
     if (method !== 'POST') return { status: 405, json: { error: 'method not allowed' } };
     const body = await readJsonBody(req);
