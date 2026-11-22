@@ -10,6 +10,15 @@ It is a *harness*, not magic: free models perform at paid-model level when the t
 tightly specified, and fall apart on broad asks. The system is built around that fact — see
 `AGENTS.md` for the full operating manual once you're past the quickstart below.
 
+## Flint Chat
+
+[`chat-app/`](chat-app/) is a standalone macOS chat app built on the same OpenRouter
+account: any model, projects with reusable context, skills, MCP connectors with tool
+approval, a usage dashboard, and a Swarm Mode panel over the engine described below.
+See [chat-app/README.md](chat-app/README.md).
+
+![Flint Chat](chat-app/docs/screenshots/chat-conversation.png)
+
 ## Before you start: the $10 that actually matters
 
 OpenRouter's own policy (not something this project invents): an API key with **$0 ever
@@ -85,6 +94,7 @@ it's the difference between tasks landing and tasks dying in the queue.
 | `swarm/swarmd.py` | the daemon: queue, worktrees, gates, review, Thompson sampling |
 | `swarm/bridge.py` | JSON-in/JSON-out CLI the Cursor extension talks to |
 | `cursor-extension/` | the "Flint Swarm" Cursor/VS Code extension |
+| `chat-app/` | Flint Chat, the standalone desktop chat app with a Swarm Mode panel |
 | `AGENTS.md` | the full operating manual — read this before driving the swarm as an agent |
 | `COMMAND.md` | the specific projects this swarm is tuned to run against |
 | `NONSTOP.md` | `flint.py --nonstop`, a separate single-agent mode (not the daemon) |
