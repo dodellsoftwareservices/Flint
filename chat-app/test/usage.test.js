@@ -36,7 +36,10 @@ function localIso(y, m, day, h, min, s) {
 // Build a TZ-robust 3-day fixture anchored at "today".
 function buildFixture(ledger) {
   const today = new Date();
-  const d1 = localMidnight(today);
+  // Keep all three days inside the current month, so month-to-date spend covers
+  // the whole fixture on the last two days of a month too.
+  const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+  const d1 = new Date(today.getFullYear(), today.getMonth(), Math.min(today.getDate(), lastDay - 2));
   const d2 = addDays(d1, 1);
   const d3 = addDays(d1, 2);
   const at = (d, h, m = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).toISOString();
