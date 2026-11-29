@@ -22,6 +22,17 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
+// If the parent that reads our output goes away, exit quietly. Without this a
+// write to the closed pipe throws EPIPE, and Electron shows an error dialog and
+// leaves the process running.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (err) => { if (err && err.code === 'EPIPE') app.exit(0); });
+}
+process.on('uncaughtException', (err) => {
+  if (!(err && err.code === 'EPIPE')) { try { console.error('driver fatal:', err); } catch { /* pipe gone */ } }
+  app.exit(err && err.code === 'EPIPE' ? 0 : 1);
+});
+
 const URL = process.env.FLINT_SHOT_URL;
 const OUT = process.env.FLINT_SHOT_OUT;
 if (!URL || !OUT) {
